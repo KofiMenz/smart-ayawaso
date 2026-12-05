@@ -137,6 +137,19 @@ export default function App() {
   const [fbTitle,setFbTitle] = useState("");
   const [fbMessage,setFbMessage] = useState("");
   const [fbError,setFbError] = useState("");
+  const [schedule,setSchedule] = useState([
+    {day:"Monday",areas:"Nima and Maamobi",type:"Household waste",status:"Scheduled"},
+    {day:"Tuesday",areas:"Kanda and Ridge",type:"Commercial waste",status:"Scheduled"},
+    {day:"Wednesday",areas:"Pig Farm and Accra New Town",type:"Household waste",status:"Scheduled"},
+    {day:"Thursday",areas:"Dzorwulu and surrounding areas",type:"Public-area cleaning",status:"Scheduled"},
+    {day:"Friday",areas:"Nima and Kanda",type:"Market sanitation",status:"Scheduled"}
+  ]);
+  const [pickupArea,setPickupArea] = useState("");
+  const [pickupType,setPickupType] = useState("Household waste");
+  const [pickupRequests,setPickupRequests] = useState([]);
+  const [pickupError,setPickupError] = useState("");
+  const [bizFilter,setBizFilter] = useState("All");
+  const [openOpp,setOpenOpp] = useState(null);
 
   useEffect(() => {
     const onBack = () => {
@@ -162,7 +175,19 @@ export default function App() {
   useEffect(() => { if (!showIssue) stopTracking(); }, [showIssue]);
   useEffect(() => () => stopTracking(), []);
 
-  const filteredBusinesses = useMemo(() => businesses.filter(b => (b.name+" "+b.category+" "+b.area).toLowerCase().includes(search.toLowerCase())),[businesses,search]);
+  const filteredBusinesses = useMemo(() => businesses.filter(b => (bizFilter === "All" || b.category === bizFilter) && (b.name+" "+b.category+" "+b.area).toLowerCase().includes(search.toLowerCase())),[businesses,search,bizFilter]);
+  const bizCategories = useMemo(() => ["All",...Array.from(new Set(businesses.map(b => b.category).filter(Boolean)))],[businesses]);
+  const opportunities = [
+    {title:"SME business support information",desc:"Grant schemes, training programmes and advisory services for small and medium enterprises in Ayawaso.",deadline:"Rolling intake",contact:"Assembly Business Unit"},
+    {title:"Local jobs and skills opportunities",desc:"Vacancies and apprenticeship postings from Assembly departments and partner organisations.",deadline:"Updated weekly",contact:"Employment Desk"},
+    {title:"Investment and procurement announcements",desc:"Tenders, partnerships and investment opportunities open to local businesses.",deadline:"See notices",contact:"Procurement Office"}
+  ];
+  const cycleSchedule = (i) => setSchedule(prev => prev.map((s,j) => j===i ? {...s,status:s.status==="Scheduled"?"Completed":"Scheduled"} : s));
+  const addPickup = () => {
+    if (!pickupArea.trim()) return setPickupError("Enter the area for the pickup.");
+    setPickupRequests(prev => [{id:Date.now(),area:pickupArea.trim(),type:pickupType,status:"Requested",date:"Just now"},...prev]);
+    setPickupArea(""); setPickupError("");
+  };
   const detectedArea = issueCoords ? nearestArea(issueCoords.latitude,issueCoords.longitude) : null;
   const roleInfo = demoRoles.find(r => r.id === role);
   const account = accounts[role] || null;
@@ -389,14 +414,22 @@ export default function App() {
   </View>;
 
   const Clean = () => <View><Text style={styles.greeting}>AyawasoClean</Text><Text style={styles.subGreeting}>Sanitation schedules and environmental services</Text>
-    <View style={styles.statGrid}><Stat label="Scheduled collections" value="18" change="This week · demo"/><Stat label="Completed routes" value="12" change="This week · demo"/></View>
-    <Section title="Collection schedule"/>{[["Monday","Nima and Maamobi","Household waste"],["Tuesday","Kanda and Ridge","Commercial waste"],["Wednesday","Pig Farm and Accra New Town","Household waste"],["Thursday","Dzorwulu and surrounding areas","Public-area cleaning"],["Friday","Nima and Kanda","Market sanitation"]].map(x=><Card key={x[0]}><Text style={styles.rowTitle}>{x[0]} · {x[1]}</Text><Text style={styles.rowSub}>{x[2]}</Text><Text style={styles.status}>Scheduled</Text></Card>)}
+    <View style={styles.statGrid}><Stat label="Scheduled collections" value={String(schedule.filter(s=>s.status==="Scheduled").length)} change="This week · demo"/><Stat label="Completed routes" value={String(schedule.filter(s=>s.status==="Completed").length)} change="Tap a route to update"/></View>
+    <Section title="Collection schedule" action="Report missed collection" onAction={openIssue}/>{schedule.map((s,i)=><TouchableOpacity key={s.day} onPress={()=>cycleSchedule(i)}><Card><View style={{flexDirection:"row",justifyContent:"space-between",alignItems:"center"}}><View style={{flex:1}}><Text style={styles.rowTitle}>{s.day} · {s.areas}</Text><Text style={styles.rowSub}>{s.type}</Text></View><Text style={[styles.status,s.status==="Completed"?{color:C.green,backgroundColor:"#E7F5EE"}:{color:C.blue,backgroundColor:"#EAF1FB"}]}>{s.status}</Text></View></Card></TouchableOpacity>)}
+    <Section title="Request bulk pickup"/><Card><TextInput style={styles.input} value={pickupArea} onChangeText={(t)=>{setPickupArea(t);setPickupError("");}} placeholder="Area / location"/><Text style={[styles.statLabel,{marginBottom:6}]}>Waste type</Text><View style={styles.chips}>{["Household waste","Commercial waste","Bulky items","Green waste"].map(t=><TouchableOpacity key={t} onPress={()=>setPickupType(t)} style={[styles.chip,pickupType===t&&styles.chipActive]}><Text style={[styles.chipText,pickupType===t&&styles.chipTextActive]}>{t}</Text></TouchableOpacity>)}</View><Button small onPress={addPickup}>Request pickup</Button>{pickupError ? <Text style={styles.error}>{pickupError}</Text> : null}</Card>
+    {pickupRequests.length ? <><Section title="Pickup requests"/>{pickupRequests.map(r=><Card key={r.id}><Text style={styles.rowTitle}>{r.area} · {r.type}</Text><Text style={styles.rowSub}>{r.date} · Demo request</Text><Text style={[styles.status,{color:C.blue,backgroundColor:"#EAF1FB",alignSelf:"flex-start",marginTop:6}]}>{r.status}</Text></Card>)}</> : null}
+    <Section title="Recycling & drop-off"/>{[["Ayawaso Material Recovery Centre","Plastics, paper, metals","Mon–Sat · 8:00 AM – 5:00 PM"],["Nima Community Depot","Organic waste, e-waste","Daily · 7:00 AM – 6:00 PM"],["Kanda Sorting Point","Mixed recyclables","Mon/Wed/Fri · 9:00 AM – 3:00 PM"]].map(x=><Card key={x[0]}><Text style={styles.rowTitle}>{x[0]}</Text><Text style={styles.rowSub}>{x[1]}</Text><Text style={styles.muted}>{x[2]}</Text></Card>)}
+    <Text style={styles.note}>Collection status changes are demo data and reset when the app restarts.</Text>
   </View>;
 
   const Biz = () => <View><Text style={styles.greeting}>AyawasoBiz</Text><Text style={styles.subGreeting}>Discover local businesses, opportunities and services.</Text>
     <TextInput value={search} onChangeText={setSearch} placeholder="Search businesses, categories or areas" style={styles.search}/>
-    <Button onPress={()=>setShowBusiness(true)}>+ Add demo business</Button><Section title="Business directory"/>{filteredBusinesses.map(b=><Card key={b.id}><Text style={styles.rowTitle}>{b.name}</Text><Text style={styles.rowSub}>{b.category} · {b.area}</Text></Card>)}
-    <Section title="Local opportunities"/>{["SME business support information","Local jobs and skills opportunities","Investment and procurement announcements"].map(x=><View style={styles.listRow} key={x}><Text style={styles.rowTitle}>{x}</Text><Text style={styles.link}>Explore</Text></View>)}
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{marginBottom:10}}><View style={styles.chips}>{bizCategories.map(c=><TouchableOpacity key={c} onPress={()=>setBizFilter(c)} style={[styles.chip,bizFilter===c&&styles.chipActive]}><Text style={[styles.chipText,bizFilter===c&&styles.chipTextActive]}>{c}</Text></TouchableOpacity>)}</View></ScrollView>
+    <Button onPress={()=>setShowBusiness(true)}>+ Add demo business</Button><Section title={`Business directory (${filteredBusinesses.length})`}/>{filteredBusinesses.map(b=><Card key={b.id}><Text style={styles.rowTitle}>{b.name}</Text><Text style={styles.rowSub}>{b.category} · {b.area}</Text><Text style={[styles.status,{color:C.green,backgroundColor:"#E7F5EE",alignSelf:"flex-start",marginTop:6}]}>Listed</Text></Card>)}
+    {!filteredBusinesses.length ? <Card><Text style={styles.rowSub}>No businesses match your search or filter.</Text></Card> : null}
+    <Section title="Local opportunities" action="Renew demo permit" onAction={()=>setReceipt(true)}/>{opportunities.map((o,i)=><TouchableOpacity key={o.title} onPress={()=>setOpenOpp(i)}><View style={styles.listRow}><Text style={styles.rowTitle}>{o.title}</Text><Text style={styles.link}>Details</Text></View></TouchableOpacity>)}
+    <Card><Text style={styles.cardTitle}>Business operating permit</Text><Text style={styles.rowSub}>Renew your demo permit to keep your listing active. Simulated payment only.</Text><Button small onPress={()=>setReceipt(true)}>Renew permit</Button></Card>
+    <Text style={styles.note}>Directory and opportunities are demo data — no real businesses or payments.</Text>
   </View>;
 
   const votePoll = (index) => {
@@ -544,6 +577,14 @@ export default function App() {
         <Button onPress={closePay}>Done</Button>
       </>}
     </View></View></Modal>
+    <Modal visible={openOpp !== null} transparent animationType="slide" onRequestClose={()=>setOpenOpp(null)}><View style={styles.modalShade}><View style={styles.modal}><ScrollView style={{maxHeight:600}} showsVerticalScrollIndicator={false}>
+      <Text style={styles.modalTitle}>{openOpp !== null ? opportunities[openOpp].title : ""}</Text>
+      <Text style={styles.rowSub}>{openOpp !== null ? opportunities[openOpp].desc : ""}</Text>
+      <View style={{marginTop:14}}><Text style={styles.statLabel}>Deadline</Text><Text style={styles.rowTitle}>{openOpp !== null ? opportunities[openOpp].deadline : ""}</Text></View>
+      <View style={{marginTop:10}}><Text style={styles.statLabel}>Contact</Text><Text style={styles.rowTitle}>{openOpp !== null ? opportunities[openOpp].contact : ""}</Text></View>
+      <Text style={styles.note}>Demo information only — verify with the Assembly before applying.</Text>
+      <Button secondary onPress={()=>setOpenOpp(null)}>Close</Button>
+    </ScrollView></View></View></Modal>
   </SafeAreaView>;
 }
 
