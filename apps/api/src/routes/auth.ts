@@ -33,6 +33,25 @@ authRouter.get('/auth/me', auth, async (req: AuthRequest, res) => {
   res.json(user);
 });
 
+authRouter.patch('/users/me', auth, async (req: AuthRequest, res) => {
+  const schema = z.object({ fullName: z.string().min(2).max(120).optional(), phone: z.string().max(30).optional(), area: z.string().max(120).optional() });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'Invalid profile details', details: parsed.error.flatten() });
+  const user = await prisma.user.update({ where: { id: req.user!.id }, data: parsed.data, select: { id: true, email: true, fullName: true, role: true, phone: true, area: true } });
+  res.json(user);
+});
+
+authRouter.post('/auth/change-password', auth, async (req: AuthRequest, res) => {
+  const schema = z.object({ currentPassword: z.string().min(1), newPassword: z.string().min(12).max(128) });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'New password must be at least 12 characters' });
+  const row = await prisma.user.findUnique({ where: { id: req.user!.id }, select: { passwordHash: true } });
+  if (!row || !(await bcrypt.compare(parsed.data.currentPassword, row.passwordHash))) return res.status(401).json({ error: 'Current password is incorrect' });
+  await prisma.user.update({ where: { id: req.user!.id }, data: { passwordHash: await bcrypt.hash(parsed.data.newPassword, 12) } });
+  await audit(req.user!.id, 'PASSWORD_CHANGED', 'User', req.user!.id);
+  res.json({ changed: true });
+});
+
 authRouter.get('/users', auth, allow(Role.SUPER_ADMIN, Role.ASSEMBLY_ADMIN), async (_req, res) => {
   const users = await prisma.user.findMany({
     where: { active: true },

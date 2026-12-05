@@ -145,6 +145,23 @@ export default function App() {
   const [loginMode,setLoginMode] = useState("login");
   const [loginBusy,setLoginBusy] = useState(false);
   const [loginError,setLoginError] = useState("");
+  const [acctView,setAcctView] = useState("info");
+  const [upName,setUpName] = useState("");
+  const [upPhone,setUpPhone] = useState("");
+  const [upArea,setUpArea] = useState("");
+  const [upError,setUpError] = useState("");
+  const [pwCur,setPwCur] = useState("");
+  const [pwNew,setPwNew] = useState("");
+  const [pwConfirm,setPwConfirm] = useState("");
+  const [pwMsg,setPwMsg] = useState("");
+  const [usersList,setUsersList] = useState(null);
+  const [nuEmail,setNuEmail] = useState("");
+  const [nuName,setNuName] = useState("");
+  const [nuRole,setNuRole] = useState("CITIZEN");
+  const [nuPhone,setNuPhone] = useState("");
+  const [nuArea,setNuArea] = useState("");
+  const [nuPass,setNuPass] = useState("");
+  const [nuError,setNuError] = useState("");
   const [announcements,setAnnouncements] = useState([]);
   const [transactions,setTransactions] = useState([]);
   const [restrictedNotice,setRestrictedNotice] = useState(false);
@@ -367,8 +384,44 @@ export default function App() {
   };
   const openAccount = () => { if (!account) return; setEditingProfile(false); setProfileError(""); setAccountOpen(true); };
   const closeAccount = () => { setAccountOpen(false); setEditingProfile(false); setProfileError(""); };
-  const openSignIn = () => { setSignInOpen(true); };
-  const signOut = () => { authToken = null; setUser(null); setSignInOpen(false); };
+  const openSignIn = () => { setAcctView("info"); setSignInOpen(true); };
+  const signOut = () => { authToken = null; setUser(null); setSignInOpen(false); setAcctView("info"); };
+  const openProfileEdit = () => { setUpName(user?.fullName || ""); setUpPhone(""); setUpArea(""); setUpError(""); setAcctView("profile"); };
+  const saveUserProfile = async () => {
+    if (!upName.trim()) return setUpError("Enter your full name.");
+    const body = { fullName: upName.trim() };
+    if (upPhone.trim()) body.phone = upPhone.trim();
+    if (upArea.trim()) body.area = upArea.trim();
+    try {
+      const row = await api("/users/me", { method: "PATCH", body });
+      setUser(prev => ({ ...prev, ...row }));
+      setAcctView("info"); setUpError("");
+    } catch (e) { setUpError(e.message || "Could not save profile."); }
+  };
+  const changePassword = async () => {
+    setPwMsg("");
+    if (!pwCur) return setPwMsg("Enter your current password.");
+    if (pwNew.length < 12) return setPwMsg("New password must be at least 12 characters.");
+    if (pwNew !== pwConfirm) return setPwMsg("Passwords do not match.");
+    try {
+      await api("/auth/change-password", { method: "POST", body: { currentPassword: pwCur, newPassword: pwNew } });
+      setPwCur(""); setPwNew(""); setPwConfirm(""); setPwMsg("Password updated.");
+    } catch (e) { setPwMsg(e.message || "Could not change password."); }
+  };
+  const openUsers = async () => {
+    setAcctView("users"); setNuError("");
+    try { setUsersList(await api("/users")); } catch (e) { setNuError(e.message); }
+  };
+  const createUser = async () => {
+    setNuError("");
+    if (!nuEmail.trim() || !nuName.trim() || !nuPass) return setNuError("Email, name and password are required.");
+    if (nuPass.length < 12) return setNuError("Password must be at least 12 characters.");
+    try {
+      await api("/users", { method: "POST", body: { email: nuEmail.trim().toLowerCase(), fullName: nuName.trim(), password: nuPass, role: nuRole, phone: nuPhone.trim() || undefined, area: nuArea.trim() || undefined } });
+      setNuEmail(""); setNuName(""); setNuPhone(""); setNuArea(""); setNuPass("");
+      setUsersList(await api("/users"));
+    } catch (e) { setNuError(e.message || "Could not create user."); }
+  };
   const doLogin = async () => {
     if (!/^\S+@\S+\.\S+$/.test(loginEmail.trim())) return setLoginError("Enter a valid email address.");
     if (!loginPassword) return setLoginError("Enter your password.");
@@ -639,13 +692,50 @@ export default function App() {
     </ScrollView></View></View></Modal>
     <Modal visible={showBusiness} transparent animationType="slide" onRequestClose={() => setShowBusiness(false)}><View style={styles.modalShade}><View style={styles.modal}><Text style={styles.modalTitle}>Add a demo business</Text><TextInput style={styles.input} value={businessName} onChangeText={setBusinessName} placeholder="Business name"/><TextInput style={styles.input} value={businessCategory} onChangeText={setBusinessCategory} placeholder="Business category"/><TextInput style={styles.input} value={businessArea} onChangeText={setBusinessArea} placeholder="Electoral area / location"/><Button onPress={addBusiness}>Save demo business</Button><Button secondary onPress={()=>setShowBusiness(false)}>Cancel</Button></View></View></Modal>
     <Modal visible={receipt} transparent animationType="fade" onRequestClose={() => setReceipt(false)}><View style={styles.modalShade}><View style={styles.modal}><Text style={styles.modalTitle}>SMART AYAWASO</Text><Text style={styles.receiptFlag}>SIMULATED PAYMENT · NOT VALID</Text><Text style={styles.rowTitle}>Demo payment receipt</Text><Text style={styles.rowSub}>Reference: DEMO-2026-10482</Text><Text style={styles.amount}>GH₵ 250.00</Text><Text style={styles.rowSub}>Business operating permit · Sample record</Text><Button onPress={()=>setReceipt(false)}>Close receipt</Button></View></View></Modal>
-    <Modal visible={signInOpen} transparent animationType="slide" onRequestClose={()=>setSignInOpen(false)}><View style={styles.modalShade}><View style={styles.modal}><ScrollView style={{maxHeight:600}} showsVerticalScrollIndicator={false}>
-      <Text style={styles.modalTitle}>Account</Text>
-      <View style={styles.officerRow}><View style={styles.avatar}><Text style={styles.avatarText}>{(user?.fullName||"U").split(" ").map(z=>z[0]).join("").slice(0,2)}</Text></View><View style={{flex:1}}><Text style={styles.rowTitle}>{user?.fullName}</Text><Text style={styles.rowSub}>{user?.email}</Text><Text style={styles.muted}>{user?.role}{payerAccount ? ` · ${payerAccount.id}` : ""}</Text></View></View>
-      <Text style={styles.rowSub}>Role in this app: {roleInfo.label}. Access is enforced by the Assembly API.</Text>
-      <Button onPress={signOut}>Sign out</Button>
-      <Button secondary onPress={()=>setSignInOpen(false)}>Close</Button>
-      <Text style={styles.note}>API: {API_URL}</Text>
+    <Modal visible={signInOpen} transparent animationType="slide" onRequestClose={()=>{setSignInOpen(false);setAcctView("info");}}><View style={styles.modalShade}><View style={styles.modal}><ScrollView style={{maxHeight:600}} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+      <View style={styles.modalHead}><Text style={[styles.modalTitle,{marginBottom:0}]}>Account</Text>{acctView !== "info" ? <TouchableOpacity onPress={()=>setAcctView("info")}><Text style={styles.link}>Back</Text></TouchableOpacity> : null}</View>
+      {acctView === "info" && <>
+        <View style={styles.officerRow}><View style={styles.avatar}><Text style={styles.avatarText}>{(user?.fullName||"U").split(" ").map(z=>z[0]).join("").slice(0,2)}</Text></View><View style={{flex:1}}><Text style={styles.rowTitle}>{user?.fullName}</Text><Text style={styles.rowSub}>{user?.email}</Text><Text style={styles.muted}>{user?.role}{payerAccount ? ` · ${payerAccount.id}` : ""}</Text></View></View>
+        <Text style={styles.rowSub}>Role in this app: {roleInfo.label}. Access is enforced by the Assembly API.</Text>
+        <Button small secondary onPress={openProfileEdit}>Edit profile</Button>
+        <Button small secondary onPress={()=>{setPwCur("");setPwNew("");setPwConfirm("");setPwMsg("");setAcctView("password");}}>Change password</Button>
+        {["SUPER_ADMIN","ASSEMBLY_ADMIN"].includes(user?.role) ? <Button small secondary onPress={openUsers}>Manage user accounts</Button> : null}
+        <Button onPress={signOut}>Sign out</Button>
+        <Button secondary onPress={()=>setSignInOpen(false)}>Close</Button>
+        <Text style={styles.note}>API: {API_URL}</Text>
+      </>}
+      {acctView === "profile" && <>
+        <Text style={styles.rowSub}>Update your name, phone and electoral area.</Text>
+        <TextInput style={styles.input} value={upName} onChangeText={setUpName} placeholder="Full name" autoCapitalize="words"/>
+        <TextInput style={styles.input} value={upPhone} onChangeText={setUpPhone} placeholder="Phone e.g. 0241234567" keyboardType="phone-pad" maxLength={10}/>
+        <TextInput style={styles.input} value={upArea} onChangeText={setUpArea} placeholder="Electoral area"/>
+        {upError ? <Text style={styles.error}>{upError}</Text> : null}
+        <Button onPress={saveUserProfile}>Save profile</Button>
+        <Button secondary onPress={()=>setAcctView("info")}>Cancel</Button>
+      </>}
+      {acctView === "password" && <>
+        <Text style={styles.rowSub}>Choose a new password (min 12 characters).</Text>
+        <TextInput style={styles.input} value={pwCur} onChangeText={setPwCur} placeholder="Current password" secureTextEntry autoCapitalize="none"/>
+        <TextInput style={styles.input} value={pwNew} onChangeText={setPwNew} placeholder="New password" secureTextEntry autoCapitalize="none"/>
+        <TextInput style={styles.input} value={pwConfirm} onChangeText={setPwConfirm} placeholder="Confirm new password" secureTextEntry autoCapitalize="none"/>
+        {pwMsg ? <Text style={pwMsg==="Password updated."?styles.gpsHint:styles.error}>{pwMsg}</Text> : null}
+        <Button onPress={changePassword}>Update password</Button>
+        <Button secondary onPress={()=>setAcctView("info")}>Cancel</Button>
+      </>}
+      {acctView === "users" && <>
+        <Text style={styles.rowSub}>All registered accounts. Create staff or citizen logins here.</Text>
+        <Text style={[styles.statLabel,{marginTop:8,marginBottom:6}]}>New account</Text>
+        <TextInput style={styles.input} value={nuEmail} onChangeText={setNuEmail} placeholder="Email" keyboardType="email-address" autoCapitalize="none" autoCorrect={false}/>
+        <TextInput style={styles.input} value={nuName} onChangeText={setNuName} placeholder="Full name" autoCapitalize="words"/>
+        <View style={styles.chips}>{["CITIZEN","ASSEMBLY_MEMBER","FIELD_OFFICER","SANITATION_OFFICER","FINANCE","REVENUE_OFFICER","ASSEMBLY_ADMIN"].map(r=><TouchableOpacity key={r} onPress={()=>setNuRole(r)} style={[styles.chip,nuRole===r&&styles.chipActive]}><Text style={[styles.chipText,nuRole===r&&styles.chipTextActive]}>{r.replaceAll("_"," ")}</Text></TouchableOpacity>)}</View>
+        <TextInput style={styles.input} value={nuPhone} onChangeText={setNuPhone} placeholder="Phone (optional)" keyboardType="phone-pad" maxLength={10}/>
+        <TextInput style={styles.input} value={nuArea} onChangeText={setNuArea} placeholder="Area (optional)"/>
+        <TextInput style={styles.input} value={nuPass} onChangeText={setNuPass} placeholder="Temporary password (min 12 chars)" secureTextEntry autoCapitalize="none"/>
+        {nuError ? <Text style={styles.error}>{nuError}</Text> : null}
+        <Button onPress={createUser}>Create account</Button>
+        <Text style={[styles.statLabel,{marginTop:10,marginBottom:6}]}>Existing accounts ({usersList?.length ?? "…"})</Text>
+        {(usersList || []).map(u=><View key={u.id} style={styles.listRow}><View style={{flex:1}}><Text style={styles.rowTitle}>{u.fullName}</Text><Text style={styles.rowSub}>{u.email} · {u.phone || "no phone"}</Text></View><Text style={styles.status}>{u.role.replaceAll("_"," ")}</Text></View>)}
+      </>}
     </ScrollView></View></View></Modal>
     {account ? <Modal visible={accountOpen} transparent animationType="slide" onRequestClose={closeAccount}><View style={styles.modalShade}><View style={styles.modal}><ScrollView style={{maxHeight:600}} showsVerticalScrollIndicator={false}>
       <View style={styles.modalHead}><Text style={[styles.modalTitle,{marginBottom:0}]}>My revenue dashboard</Text><TouchableOpacity onPress={closeAccount}><Text style={styles.link}>Close</Text></TouchableOpacity></View>
