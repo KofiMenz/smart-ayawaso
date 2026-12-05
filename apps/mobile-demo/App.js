@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   SafeAreaView, View, Text, ScrollView, TouchableOpacity, TextInput,
-  StyleSheet, StatusBar, Alert, Modal, BackHandler, Image, useWindowDimensions
+  StyleSheet, StatusBar, Alert, Modal, BackHandler, Image, useWindowDimensions, Animated, Easing
 } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import * as Location from "expo-location";
@@ -97,6 +97,7 @@ function Section({title,action,onAction}) { return <View style={styles.sectionHe
 function Stat({label,value,change}) { return <Card style={{flex:1,minWidth:"46%"}}><Text style={styles.statLabel}>{label}</Text><Text style={styles.statValue}>{value}</Text><Text style={styles.statChange}>{change}</Text></Card>; }
 
 export default function App() {
+  const [loading,setLoading] = useState(true);
   const [tab,setTab] = useState("Overview");
   const {width} = useWindowDimensions();
   const narrow = width < 400;
@@ -661,9 +662,40 @@ export default function App() {
     </View>;
   };
 
+  useEffect(() => { const t = setTimeout(() => setLoading(false), 2400); return () => clearTimeout(t); }, []);
+
+  const Loader = () => {
+    const p = useRef(new Animated.Value(0)).current;
+    useEffect(() => {
+      Animated.timing(p, { toValue: 1, duration: 2100, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
+    }, []);
+    const seg = (a,b) => p.interpolate({ inputRange:[a,b], outputRange:[0,1], extrapolate:"clamp" });
+    const pop = (a,b) => ({ opacity: seg(a,b), transform:[{ scale: p.interpolate({ inputRange:[a,b], outputRange:[0.6,1], extrapolate:"clamp" }) }] });
+    return <SafeAreaView style={{flex:1,backgroundColor:C.navy,alignItems:"center",justifyContent:"center"}}>
+      <Animated.View style={pop(0,0.2)}><LogoMark size={96}/></Animated.View>
+      <Animated.View style={[{flexDirection:"row",alignItems:"center",gap:12,marginTop:24}, pop(0.16,0.36)]}>
+        <Text style={{color:C.gold,fontSize:20}}>★</Text>
+        <View style={{flexDirection:"row",alignItems:"flex-end"}}>
+          <View style={{width:8,height:14,backgroundColor:C.gold,borderRadius:2}}/>
+          <View style={{width:6,height:20,backgroundColor:C.gold,marginHorizontal:3,borderRadius:2}}/>
+          <View style={{width:10,height:17,backgroundColor:C.gold,borderRadius:2}}/>
+          <View style={{width:6,height:11,backgroundColor:C.gold,marginHorizontal:3,borderRadius:2}}/>
+          <View style={{width:8,height:15,backgroundColor:C.gold,borderRadius:2}}/>
+        </View>
+      </Animated.View>
+      <Animated.View style={[{width:150,height:5,borderRadius:3,overflow:"hidden",flexDirection:"row",marginTop:20}, pop(0.34,0.52)]}>
+        <View style={{flex:1,backgroundColor:GH.red}}/><View style={{flex:1,backgroundColor:GH.gold}}/><View style={{flex:1,backgroundColor:GH.green}}/>
+      </Animated.View>
+      <Animated.Text style={[{marginTop:24,fontSize:21,fontFamily:"Tahoma",fontWeight:"700",color:C.white,letterSpacing:1}, pop(0.5,0.72)]}>SMART <Text style={{color:C.gold}}>AYAWASO</Text></Animated.Text>
+      <Animated.Text style={[{marginTop:6,fontSize:9,fontFamily:"Tahoma",fontWeight:"700",color:"#D5DCE8",letterSpacing:1.6}, pop(0.68,0.92)]}>AYAWASO CENTRAL MUNICIPAL ASSEMBLY</Animated.Text>
+    </SafeAreaView>;
+  };
+
+  if (loading) return <Loader/>;
+
   const content = {"Overview":<Overview/>,"Revenue360":<Revenue/>,"AyawasoFix":<Fix/>,"AyawasoClean":<Clean/>,"AyawasoBiz":<Biz/>,"AyawasoConnect":<Connect/>,"Field Officers":<Officers/>}[activeTab];
 
-  if (!user) return <SafeAreaView style={styles.safe}><StatusBar barStyle="dark-content" backgroundColor={C.white}/>
+  if (!user) return <SafeAreaView style={styles.safe}>><StatusBar barStyle="dark-content" backgroundColor={C.white}/>
     <ScrollView contentContainerStyle={{padding:24,flexGrow:1,justifyContent:"center",alignItems:"center"}} keyboardShouldPersistTaps="handled">
       <View style={{alignItems:"center",width:"100%"}}>
         <LogoMark size={110}/>
