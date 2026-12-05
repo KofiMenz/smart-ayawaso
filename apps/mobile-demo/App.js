@@ -8,6 +8,13 @@ import * as Location from "expo-location";
 
 const C = { navy:"#101D35", navy2:"#182A49", gold:"#D5A84B", bg:"#F3F5F8", white:"#FFFFFF", ink:"#17243A", muted:"#718096", line:"#E5E9F0", green:"#18845B", red:"#C64C4C", blue:"#3975B8" };
 const GH = { red:"#CE1126", gold:"#FCD116", green:"#006B3F" };
+const ADINKRA = [
+  { label:"Gye Nyame", src: require("./assets/adinkra/gye-nyame.png") },
+  { label:"Krapa", src: require("./assets/adinkra/krapa.png") },
+  { label:"Mako", src: require("./assets/adinkra/mako.png") },
+  { label:"Duafe", src: require("./assets/adinkra/duafe.png") },
+  { label:"Wawa Aba", src: require("./assets/adinkra/wawa-aba.png") },
+];
 
 const API_URL = process.env.EXPO_PUBLIC_API_URL || "http://192.168.1.105:4001";
 let authToken = null;
@@ -673,21 +680,16 @@ export default function App() {
     const pop = (a,b) => ({ opacity: seg(a,b), transform:[{ scale: p.interpolate({ inputRange:[a,b], outputRange:[0.6,1], extrapolate:"clamp" }) }] });
     return <SafeAreaView style={{flex:1,backgroundColor:C.navy,alignItems:"center",justifyContent:"center"}}>
       <Animated.View style={pop(0,0.2)}><LogoMark size={96}/></Animated.View>
-      <Animated.View style={[{flexDirection:"row",alignItems:"center",gap:12,marginTop:24}, pop(0.16,0.36)]}>
-        <Text style={{color:C.gold,fontSize:20}}>★</Text>
-        <View style={{flexDirection:"row",alignItems:"flex-end"}}>
-          <View style={{width:8,height:14,backgroundColor:C.gold,borderRadius:2}}/>
-          <View style={{width:6,height:20,backgroundColor:C.gold,marginHorizontal:3,borderRadius:2}}/>
-          <View style={{width:10,height:17,backgroundColor:C.gold,borderRadius:2}}/>
-          <View style={{width:6,height:11,backgroundColor:C.gold,marginHorizontal:3,borderRadius:2}}/>
-          <View style={{width:8,height:15,backgroundColor:C.gold,borderRadius:2}}/>
-        </View>
-      </Animated.View>
-      <Animated.View style={[{width:150,height:5,borderRadius:3,overflow:"hidden",flexDirection:"row",marginTop:20}, pop(0.34,0.52)]}>
+      <View style={{flexDirection:"row",gap:10,marginTop:24}}>
+        {ADINKRA.map((a,i) => <Animated.View key={a.label} accessibilityLabel={`Adinkra symbol: ${a.label}`} style={[{width:44,height:44,borderRadius:22,borderWidth:1.5,borderColor:C.gold,backgroundColor:C.white,alignItems:"center",justifyContent:"center",overflow:"hidden"}, pop(0.16+i*0.07,0.28+i*0.07)]}>
+          <Image source={a.src} style={{width:32,height:32}} resizeMode="contain"/>
+        </Animated.View>)}
+      </View>
+      <Animated.View style={[{width:150,height:5,borderRadius:3,overflow:"hidden",flexDirection:"row",marginTop:20}, pop(0.52,0.68)]}>
         <View style={{flex:1,backgroundColor:GH.red}}/><View style={{flex:1,backgroundColor:GH.gold}}/><View style={{flex:1,backgroundColor:GH.green}}/>
       </Animated.View>
-      <Animated.Text style={[{marginTop:24,fontSize:21,fontFamily:"Tahoma",fontWeight:"700",color:C.white,letterSpacing:1}, pop(0.5,0.72)]}>SMART <Text style={{color:C.gold}}>AYAWASO</Text></Animated.Text>
-      <Animated.Text style={[{marginTop:6,fontSize:9,fontFamily:"Tahoma",fontWeight:"700",color:"#D5DCE8",letterSpacing:1.6}, pop(0.68,0.92)]}>AYAWASO CENTRAL MUNICIPAL ASSEMBLY</Animated.Text>
+      <Animated.Text style={[{marginTop:24,fontSize:21,fontFamily:"Tahoma",fontWeight:"700",color:C.white,letterSpacing:1}, pop(0.66,0.84)]}>SMART <Text style={{color:C.gold}}>AYAWASO</Text></Animated.Text>
+      <Animated.Text style={[{marginTop:6,fontSize:9,fontFamily:"Tahoma",fontWeight:"700",color:"#D5DCE8",letterSpacing:1.6}, pop(0.8,1)]}>AYAWASO CENTRAL MUNICIPAL ASSEMBLY</Animated.Text>
     </SafeAreaView>;
   };
 
@@ -702,6 +704,9 @@ export default function App() {
         <Text style={[styles.brand,{marginTop:14}]}>SMART <Text style={{color:GH.red}}>AYAWASO</Text></Text>
         <Text style={[styles.brandSub,{marginTop:4}]}>AYAWASO CENTRAL MUNICIPAL ASSEMBLY</Text>
         <View style={{width:120,marginTop:10}}><Tricolor height={4}/></View>
+        <View style={{flexDirection:"row",gap:8,marginTop:14}}>
+          {ADINKRA.map(a=><View key={a.label} accessibilityLabel={`Adinkra symbol: ${a.label}`} style={{width:30,height:30,borderRadius:15,borderWidth:1,borderColor:C.line,backgroundColor:C.white,alignItems:"center",justifyContent:"center",overflow:"hidden"}}><Image source={a.src} style={{width:22,height:22}} resizeMode="contain"/></View>)}
+        </View>
       </View>
       <View style={{width:"100%",marginTop:26}}>
       <Text style={[styles.modalTitle,{marginBottom:14,textAlign:"center"}]}>{loginMode === "login" ? "Sign in" : "Create citizen account"}</Text>
