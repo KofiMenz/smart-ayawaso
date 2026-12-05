@@ -61,6 +61,14 @@ No live ACMA database, payment gateway, dLRev/REMOS, SMS provider, email provide
 
 Role permissions must be reviewed and formally approved by ACMA before deployment.
 
+## Documentation
+
+- [Getting started](docs/getting-started.html) — local setup for web, mobile and API
+- [Web dashboard](docs/web-dashboard.html) — `apps/web` (Next.js)
+- [Mobile apps](docs/mobile-apps.html) — `apps/mobile` starter + `apps/mobile-demo` seven-module demo
+- [Backend API](docs/api-backend.html) — `apps/api` endpoints, auth and roles
+- [Data & infrastructure](docs/data-and-infrastructure.html) — Prisma schema, Docker Postgres
+
 ## Memory notes
 
 - [Memory index](MEMORY.md)
