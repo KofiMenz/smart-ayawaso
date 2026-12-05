@@ -112,6 +112,9 @@ export default function App() {
   const [issueError,setIssueError] = useState("");
   const [locating,setLocating] = useState(false);
   const [gpsFailed,setGpsFailed] = useState(false);
+  const [gpsAccuracy,setGpsAccuracy] = useState(null);
+  const [tracking,setTracking] = useState(false);
+  const watchRef = useRef(null);
   const [notifications,setNotifications] = useState([]);
   const [assignOpen,setAssignOpen] = useState(false);
   const [assignOfficer,setAssignOfficer] = useState(null);
@@ -151,6 +154,9 @@ export default function App() {
     return () => sub.remove();
   }, [tab, receipt, payOpen, showIssue, showBusiness, assignOpen, signInOpen, accountOpen, payFromAccount]);
 
+  useEffect(() => { if (!showIssue) stopTracking(); }, [showIssue]);
+  useEffect(() => () => stopTracking(), []);
+
   const filteredBusinesses = useMemo(() => businesses.filter(b => (b.name+" "+b.category+" "+b.area).toLowerCase().includes(search.toLowerCase())),[businesses,search]);
   const detectedArea = issueCoords ? nearestArea(issueCoords.latitude,issueCoords.longitude) : null;
   const roleInfo = demoRoles.find(r => r.id === role);
@@ -186,9 +192,9 @@ export default function App() {
     if (!issueCoords) return setIssueError("Capture the GPS location of the problem.");
     if (!issuePhoto) return setIssueError("Add a picture of the problem.");
     setIssues(prev => [{id:Date.now(),title:issueTitle,description:issueDescription.trim(),area:issueArea.trim(),status:"Open",date:"Just now",photo:issuePhoto,coords:issueCoords},...prev]);
-    setIssueTitle(""); setIssueDescription(""); setIssueArea(""); setIssuePhoto(null); setIssueCoords(null); setIssueError(""); setGpsFailed(false); setShowIssue(false);
+    setIssueTitle(""); setIssueDescription(""); setIssueArea(""); setIssuePhoto(null); setIssueCoords(null); setIssueError(""); setGpsFailed(false); setGpsAccuracy(null); setShowIssue(false);
   };
-  const openIssue = () => { setIssueError(""); setGpsFailed(false); setShowIssue(true); };
+  const openIssue = () => { setIssueError(""); setGpsFailed(false); setGpsAccuracy(null); setShowIssue(true); };
   const usePhoto = (result) => {
     if (result.canceled) return;
     const asset = result.assets && result.assets[0];
@@ -219,10 +225,12 @@ export default function App() {
       ]);
       const coords = {latitude:pos.coords.latitude,longitude:pos.coords.longitude};
       setIssueCoords(coords);
+      setGpsAccuracy(pos.coords.accuracy != null ? Math.round(pos.coords.accuracy) : null);
       const area = nearestArea(coords.latitude,coords.longitude);
       if (area) setIssueArea(area);
     } catch {
       setGpsFailed(true);
+      setGpsAccuracy(null);
       setIssueError("Could not read GPS. Move to an open area and try again, or use the sample location for the demo.");
     }
     finally { setLocating(false); }
@@ -230,6 +238,29 @@ export default function App() {
   const useSampleGps = () => {
     const coords = {latitude:5.58330,longitude:-0.19600,sample:true};
     setIssueCoords(coords); setIssueArea("Nima"); setGpsFailed(false); setIssueError("");
+  };
+  const stopTracking = () => {
+    if (watchRef.current) { watchRef.current.remove(); watchRef.current = null; }
+    setTracking(false);
+  };
+  const startTracking = async () => {
+    setIssueError(""); setGpsFailed(false);
+    try {
+      const perm = await Location.requestForegroundPermissionsAsync();
+      if (perm.status !== "granted") { setGpsFailed(true); return setIssueError("Location permission is needed for live tracking."); }
+      if (watchRef.current) watchRef.current.remove();
+      watchRef.current = await Location.watchPositionAsync(
+        {accuracy:Location.Accuracy.Balanced, timeInterval:2000, distanceInterval:5},
+        pos => {
+          const coords = {latitude:pos.coords.latitude,longitude:pos.coords.longitude};
+          setIssueCoords(coords);
+          setGpsAccuracy(pos.coords.accuracy != null ? Math.round(pos.coords.accuracy) : null);
+          const area = nearestArea(coords.latitude,coords.longitude);
+          if (area) setIssueArea(area);
+        }
+      );
+      setTracking(true);
+    } catch { setGpsFailed(true); setIssueError("Live tracking is not available on this device."); }
   };
   const openAccount = () => { if (!account) return; setEditingProfile(false); setProfileError(""); setAccountOpen(true); };
   const closeAccount = () => { setAccountOpen(false); setEditingProfile(false); setProfileError(""); };
@@ -400,10 +431,13 @@ export default function App() {
       <Text style={[styles.statLabel,{marginBottom:6}]}>Photo evidence</Text>
       {issuePhoto ? <View style={styles.photoWrap}><Image source={{uri:issuePhoto}} style={styles.photo}/><TouchableOpacity onPress={()=>setIssuePhoto(null)} style={styles.photoRemove}><Text style={styles.photoRemoveText}>Remove</Text></TouchableOpacity></View>
         : <View style={styles.photoPick}><Text style={styles.photoHint}>Attach a picture of the problem</Text><View style={styles.photoRow}><TouchableOpacity onPress={takePhoto} style={styles.photoChip}><Text style={styles.photoChipText}>Camera</Text></TouchableOpacity><TouchableOpacity onPress={pickPhoto} style={styles.photoChip}><Text style={styles.photoChipText}>Gallery</Text></TouchableOpacity></View></View>}
+      <Text style={styles.gpsHint}>{issuePhoto ? "Photo attached — required to submit." : "No photo attached yet — a photo is required."}</Text>
       <TextInput style={styles.input} value={issueTitle} onChangeText={(t)=>{setIssueTitle(t);setIssueError("");}} placeholder="Problem title e.g. Overflowing refuse"/>
       <TextInput style={[styles.input,{height:84,textAlignVertical:"top"}]} value={issueDescription} onChangeText={(t)=>{setIssueDescription(t);setIssueError("");}} placeholder="Describe the problem in detail" multiline/>
       <TextInput style={styles.input} value={issueArea} onChangeText={(t)=>{setIssueArea(t);setIssueError("");}} placeholder="Electoral area / location"/>
-      <TouchableOpacity onPress={useGps} style={styles.gpsBox}><Text style={styles.gpsText}>{locating ? "Reading GPS…" : issueCoords ? `${issueCoords.sample ? "Sample GPS" : "GPS"} ${issueCoords.latitude.toFixed(5)}, ${issueCoords.longitude.toFixed(5)}` : "Capture GPS of the electoral area"}</Text><Text style={styles.link}>{issueCoords ? "Refresh" : "Locate"}</Text></TouchableOpacity>
+      <TouchableOpacity onPress={useGps} style={styles.gpsBox}><Text style={styles.gpsText}>{tracking ? "Tracking live" : locating ? "Reading GPS…" : issueCoords ? `${issueCoords.sample ? "Sample GPS" : "GPS"} ${issueCoords.latitude.toFixed(5)}, ${issueCoords.longitude.toFixed(5)}` : "Capture GPS of the electoral area"}{issueCoords && !issueCoords.sample && gpsAccuracy != null ? ` · ±${gpsAccuracy}m` : ""}</Text><Text style={styles.link}>{issueCoords && !tracking ? "Refresh" : "Locate"}</Text></TouchableOpacity>
+      <TouchableOpacity onPress={tracking ? stopTracking : startTracking} style={styles.linkRow}><Text style={styles.link}>{tracking ? "■ Stop live tracking" : "● Start live tracking"}</Text></TouchableOpacity>
+      <Text style={styles.gpsHint}>GPS status: {tracking ? "Tracking live" : locating ? "Reading…" : issueCoords ? (issueCoords.sample ? "Sample location (demo)" : "Locked") : gpsFailed ? "Unavailable" : "Off"}{issueCoords && !issueCoords.sample && gpsAccuracy != null ? ` · accuracy ±${gpsAccuracy} m` : ""}</Text>
       {!issueCoords && gpsFailed ? <TouchableOpacity onPress={useSampleGps} style={styles.linkRow}><Text style={styles.link}>GPS unavailable · Use sample GPS for the demo</Text></TouchableOpacity> : null}
       {issueCoords ? <Text style={styles.gpsHint}>{issueCoords.sample ? "Sample location for the demo (Nima)." : detectedArea ? `Nearest electoral area: ${detectedArea}. Adjust the area above if needed.` : "Outside the sample electoral areas. Enter the area manually."}</Text> : null}
       {issueError ? <Text style={styles.error}>{issueError}</Text> : null}

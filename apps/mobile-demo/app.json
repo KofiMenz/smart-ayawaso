@@ -16,7 +16,22 @@
       "bundleIdentifier": "com.mindseye.smartayawasodemo"
     },
     "plugins": [
-      "expo-status-bar"
+      "expo-status-bar",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow SMART AYAWASO to access photos to attach issue evidence.",
+          "cameraPermission": "Allow SMART AYAWASO to use the camera to photograph community issues."
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Allow SMART AYAWASO to use your location to tag issue reports and track field positions.",
+          "isAndroidBackgroundLocationEnabled": false,
+          "isAndroidForegroundServiceEnabled": false
+        }
+      ]
     ]
   }
 }
