@@ -533,15 +533,8 @@ export default function App() {
 
   const LogoMark = ({ size = 42 }) => {
     const u = size / 44;
-    return <View style={{ width:size, height:size, borderRadius:size/2, backgroundColor:C.navy, borderWidth:Math.max(1,2*u), borderColor:C.gold, alignItems:"center", justifyContent:"center" }}>
-      <Text style={{ color:C.gold, fontSize:11*u, fontWeight:"900", marginBottom:1*u }}>★</Text>
-      <View style={{ flexDirection:"row", alignItems:"flex-end" }}>
-        <View style={{ width:5*u, height:8*u, backgroundColor:C.gold, borderRadius:1*u }}/>
-        <View style={{ width:4*u, height:12*u, backgroundColor:C.gold, marginHorizontal:1.5*u }}/>
-        <View style={{ width:6*u, height:10*u, backgroundColor:C.gold, borderRadius:1*u }}/>
-        <View style={{ width:4*u, height:6*u, backgroundColor:C.gold, marginHorizontal:1.5*u }}/>
-        <View style={{ width:5*u, height:9*u, backgroundColor:C.gold, borderRadius:1*u }}/>
-      </View>
+    return <View style={{ width:size, height:size, borderRadius:size/2, borderWidth:Math.max(1,2*u), borderColor:C.gold, backgroundColor:C.white, alignItems:"center", justifyContent:"center", overflow:"hidden" }}>
+      <Image source={require("./assets/ghana-coat-of-arms.png")} style={{ width:size*0.94, height:size*0.94 }} resizeMode="cover"/>
     </View>;
   };
 
@@ -667,7 +660,7 @@ export default function App() {
   if (!user) return <SafeAreaView style={styles.safe}><StatusBar barStyle="light-content" backgroundColor={C.navy}/>
     <ScrollView contentContainerStyle={{padding:24,flexGrow:1,justifyContent:"center",alignItems:"center"}} keyboardShouldPersistTaps="handled">
       <View style={{alignItems:"center",width:"100%"}}>
-        <LogoMark size={92}/>
+        <LogoMark size={110}/>
         <Text style={[styles.brand,{marginTop:14}]}>SMART <Text style={{color:C.gold}}>AYAWASO</Text></Text>
         <Text style={[styles.brandSub,{marginTop:4}]}>AYAWASO CENTRAL MUNICIPAL ASSEMBLY</Text>
       </View>
