@@ -13,7 +13,7 @@ Express + TypeScript REST API with Prisma/PostgreSQL, JWT authentication and rol
 
 | Method | Path | Description |
 | ------ | ---- | ----------- |
-| POST | `/auth/register` | Public sign-up — always creates a `CITIZEN` account |
+| POST | `/auth/register` | Public sign-up — always creates a `CITIZEN` account, starts **pending** (`active:false`) until an admin activates it |
 | POST | `/auth/login` | Email + password → JWT access token |
 | GET | `/auth/me` | Current user profile (incl. phone/area) |
 | PATCH | `/users/me` | Update own profile — fullName, phone, area |

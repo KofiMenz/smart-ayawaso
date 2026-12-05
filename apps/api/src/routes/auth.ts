@@ -11,10 +11,11 @@ authRouter.post('/auth/register', async (req, res) => {
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'Invalid registration details', details: parsed.error.flatten() });
   try {
-    // Public self-registration is citizen-only. Staff accounts must be provisioned through an approved admin workflow.
-    const passwordHash = await bcrypt.hash(parsed.data.password, 12);
-    const user = await prisma.user.create({ data: { ...parsed.data, passwordHash, role: Role.CITIZEN }, select: { id: true, email: true, fullName: true, role: true } });
-    return res.status(201).json(user);
+    // Public self-registration is citizen-only and starts pending — an admin must activate the account before first sign-in.
+    const { password, ...rest } = parsed.data;
+    const passwordHash = await bcrypt.hash(password, 12);
+    const user = await prisma.user.create({ data: { ...rest, passwordHash, role: Role.CITIZEN, active: false }, select: { id: true, email: true, fullName: true, role: true } });
+    return res.status(201).json({ ...user, pendingApproval: true });
   } catch { return res.status(409).json({ error: 'An account with this email may already exist' }); }
 });
 
@@ -22,7 +23,8 @@ authRouter.post('/auth/login', async (req, res) => {
   const parsed = z.object({ email: z.string().email(), password: z.string().min(1) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'Invalid login details' });
   const user = await prisma.user.findUnique({ where: { email: parsed.data.email.toLowerCase() }, select: { id: true, email: true, fullName: true, passwordHash: true, role: true, active: true } });
-  if (!user || !user.active || !(await bcrypt.compare(parsed.data.password, user.passwordHash))) return res.status(401).json({ error: 'Email or password is incorrect' });
+  if (!user || !(await bcrypt.compare(parsed.data.password, user.passwordHash))) return res.status(401).json({ error: 'Email or password is incorrect' });
+  if (!user.active) return res.status(403).json({ error: 'Account pending approval — an Assembly admin must activate it before you can sign in' });
   const token = signToken(user);
   return res.json({ accessToken: token, user: { id: user.id, email: user.email, fullName: user.fullName, role: user.role }, tokenType: 'Bearer', expiresIn: 900 });
 });
@@ -54,8 +56,7 @@ authRouter.post('/auth/change-password', auth, async (req: AuthRequest, res) => 
 
 authRouter.get('/users', auth, allow(Role.SUPER_ADMIN, Role.ASSEMBLY_ADMIN), async (_req, res) => {
   const users = await prisma.user.findMany({
-    where: { active: true },
-    select: { id: true, email: true, fullName: true, role: true, phone: true, area: true },
+    select: { id: true, email: true, fullName: true, role: true, phone: true, area: true, active: true },
     orderBy: { fullName: 'asc' }, take: 200
   });
   res.json(users);

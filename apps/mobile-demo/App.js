@@ -154,6 +154,7 @@ export default function App() {
   const [loginMode,setLoginMode] = useState("login");
   const [loginBusy,setLoginBusy] = useState(false);
   const [loginError,setLoginError] = useState("");
+  const [loginNotice,setLoginNotice] = useState("");
   const [acctView,setAcctView] = useState("info");
   const [upName,setUpName] = useState("");
   const [upPhone,setUpPhone] = useState("");
@@ -448,8 +449,16 @@ export default function App() {
     setLoginBusy(true); setLoginError("");
     try {
       await api("/auth/register", { method: "POST", body: { email: loginEmail.trim().toLowerCase(), fullName: loginName.trim(), password: loginPassword } });
-      await doLogin();
-    } catch (e) { setLoginError(e.message || "Registration failed."); setLoginBusy(false); }
+      setLoginMode("login"); setLoginPassword(""); setLoginError("");
+      setLoginNotice("Account created — an Assembly admin must approve it before you can sign in.");
+    } catch (e) { setLoginError(e.message || "Registration failed."); }
+    finally { setLoginBusy(false); }
+  };
+  const activateUser = async (u) => {
+    try {
+      await api(`/users/${u.id}`, { method: "PATCH", body: { active: true } });
+      setUsersList(await api("/users"));
+    } catch (e) { setNuError(e.message || "Could not activate account."); }
   };
   const startEditProfile = () => {
     setProfilePhone((account.phone || "").replace(/\D/g,"")); setProfileEmail(account.email === "—" ? "" : account.email); setProfileArea(account.area === "—" ? "" : account.area);
@@ -714,8 +723,9 @@ export default function App() {
       <TextInput style={styles.input} value={loginEmail} onChangeText={setLoginEmail} placeholder="Email address" keyboardType="email-address" autoCapitalize="none" autoCorrect={false}/>
       <TextInput style={styles.input} value={loginPassword} onChangeText={setLoginPassword} placeholder="Password" secureTextEntry autoCapitalize="none"/>
       {loginError ? <Text style={styles.error}>{loginError}</Text> : null}
+      {loginNotice ? <Text style={{fontSize:11,color:C.green,fontWeight:"700",marginBottom:10,textAlign:"center"}}>{loginNotice}</Text> : null}
       <Button onPress={loginMode === "login" ? doLogin : doRegister}>{loginBusy ? "Please wait…" : loginMode === "login" ? "Sign in" : "Register"}</Button>
-      <Button secondary onPress={()=>{setLoginMode(loginMode === "login" ? "register" : "login"); setLoginError("");}}>{loginMode === "login" ? "New citizen account" : "Back to sign in"}</Button>
+      <Button secondary onPress={()=>{setLoginMode(loginMode === "login" ? "register" : "login"); setLoginError(""); setLoginNotice("");}}>{loginMode === "login" ? "New citizen account" : "Back to sign in"}</Button>
       <Text style={styles.note}>Demo accounts — citizen@ / business@ / officer1@ / officer2@ / admin@ayawaso.demo · password: DemoPassw0rd!2026</Text>
       <Text style={styles.note}>API: {API_URL}</Text>
       </View>
@@ -789,7 +799,7 @@ export default function App() {
         {nuError ? <Text style={styles.error}>{nuError}</Text> : null}
         <Button onPress={createUser}>Create account</Button>
         <Text style={[styles.statLabel,{marginTop:10,marginBottom:6}]}>Existing accounts ({usersList?.length ?? "…"})</Text>
-        {(usersList || []).map(u=><View key={u.id} style={styles.listRow}><View style={{flex:1}}><Text style={styles.rowTitle}>{u.fullName}</Text><Text style={styles.rowSub}>{u.email} · {u.phone || "no phone"}</Text></View><Text style={styles.status}>{u.role.replaceAll("_"," ")}</Text></View>)}
+        {(usersList || []).map(u=><View key={u.id} style={styles.listRow}><View style={{flex:1}}><Text style={styles.rowTitle}>{u.fullName}</Text><Text style={styles.rowSub}>{u.email} · {u.phone || "no phone"}</Text></View><View style={{alignItems:"flex-end"}}><Text style={styles.status}>{u.role.replaceAll("_"," ")}</Text>{u.active ? null : <TouchableOpacity onPress={()=>activateUser(u)} style={{marginTop:6}}><Text style={[styles.link,{fontSize:11}]}>Activate</Text></TouchableOpacity>}</View></View>)}
       </>}
     </ScrollView></View></View></Modal>
     {account ? <Modal visible={accountOpen} transparent animationType="slide" onRequestClose={closeAccount}><View style={styles.modalShade}><View style={styles.modal}><ScrollView style={{maxHeight:600}} showsVerticalScrollIndicator={false}>
