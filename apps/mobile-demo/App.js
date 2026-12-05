@@ -662,12 +662,12 @@ export default function App() {
     </View>;
   };
 
-  useEffect(() => { const t = setTimeout(() => setLoading(false), 2400); return () => clearTimeout(t); }, []);
+  useEffect(() => { const t = setTimeout(() => setLoading(false), 4200); return () => clearTimeout(t); }, []);
 
   const Loader = () => {
     const p = useRef(new Animated.Value(0)).current;
     useEffect(() => {
-      Animated.timing(p, { toValue: 1, duration: 2100, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
+      Animated.timing(p, { toValue: 1, duration: 3800, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
     }, []);
     const seg = (a,b) => p.interpolate({ inputRange:[a,b], outputRange:[0,1], extrapolate:"clamp" });
     const pop = (a,b) => ({ opacity: seg(a,b), transform:[{ scale: p.interpolate({ inputRange:[a,b], outputRange:[0.6,1], extrapolate:"clamp" }) }] });
