@@ -8,6 +8,40 @@ import * as Location from "expo-location";
 
 const C = { navy:"#101D35", navy2:"#182A49", gold:"#D5A84B", bg:"#F3F5F8", white:"#FFFFFF", ink:"#17243A", muted:"#718096", line:"#E5E9F0", green:"#18845B", red:"#C64C4C", blue:"#3975B8" };
 
+const API_URL = process.env.EXPO_PUBLIC_API_URL || "http://192.168.1.105:4001";
+let authToken = null;
+const STAFF_ROLES = ["SUPER_ADMIN","ASSEMBLY_ADMIN","FINANCE","REVENUE_OFFICER","SANITATION_OFFICER"];
+const ISSUE_EDIT_ROLES = ["SUPER_ADMIN","ASSEMBLY_ADMIN","FIELD_OFFICER","SANITATION_OFFICER"];
+const SCHED_EDIT_ROLES = ["SUPER_ADMIN","ASSEMBLY_ADMIN","SANITATION_OFFICER","ASSEMBLY_MEMBER"];
+
+async function api(path, opts = {}) {
+  const res = await fetch(API_URL + path, {
+    method: opts.method || "GET",
+    headers: { "Content-Type": "application/json", ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}) },
+    body: opts.body ? JSON.stringify(opts.body) : undefined
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) { const e = new Error(data.error || `Request failed (${res.status})`); e.status = res.status; throw e; }
+  return data;
+}
+const fmtDate = (iso) => { try { return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short" }); } catch { return ""; } };
+const ISSUE_STATUS = { OPEN: "Open", ASSIGNED: "Assigned", RESOLVED: "Resolved", CLOSED: "Resolved" };
+const DEMO_STATUS = { Open: "OPEN", Assigned: "ASSIGNED", Resolved: "RESOLVED" };
+const mapIssue = (i) => ({ id: i.id, ref: i.reference, title: i.title, description: i.description || "", area: i.area, status: ISSUE_STATUS[i.status] || i.status, date: fmtDate(i.createdAt), photo: i.photoUrl || null, coords: i.latitude != null ? { latitude: i.latitude, longitude: i.longitude } : null, assignee: i.assignedTo || null });
+const mapBill = (b) => ({ id: b.id, ref: b.reference, holder: b.account?.name || "", category: b.category, period: b.dueDate ? String(new Date(b.dueDate).getFullYear()) : "—", amount: (b.amountPesewas || 0) / 100, status: b.status === "PAID" ? "Paid" : "Due", account: b.account?.accountNo || null, description: b.description || "", paidAt: b.paidAt });
+const mapAccount = (a) => ({ id: a.accountNo, accountDbId: a.id, name: a.name, type: a.type === "BUSINESS" ? "Registered business" : "Resident", tin: "", phone: a.phone || "—", email: a.email || "—", area: a.area || "—", since: a.createdAt ? String(new Date(a.createdAt).getFullYear()) : "—", raw: a });
+const mapPoll = (p) => { if (!p) return null; const idx = p.options.findIndex(o => o.id === p.myVote); return { id: p.id, question: p.question, options: p.options.map(o => ({ id: o.id, label: o.label, votes: o.votes })), voted: idx >= 0 ? idx : null }; };
+const mapOfficer = (o) => ({ id: o.id, name: o.name, role: "Field Officer", area: o.area || "—", openTasks: o.openTasks || 0, unread: o.unread || 0 });
+const mapNotif = (n, name) => ({ id: n.id, title: n.title, body: n.body, time: fmtDate(n.createdAt), read: n.read, officer: name || "Me" });
+const deriveRole = (u, accountType) => {
+  if (!u) return "citizen";
+  if (STAFF_ROLES.includes(u.role)) return "admin";
+  if (u.role === "FIELD_OFFICER") return "officer";
+  if (accountType === "BUSINESS") return "business";
+  return "citizen";
+};
+const settle = (p, fallback) => p.then(r => r).catch(() => fallback);
+
 const initialIssues = [
   {id:1,title:"Blocked drainage",area:"Nima East",status:"Open",date:"Today"},
   {id:2,title:"Streetlight not working",area:"Kanda",status:"Assigned",date:"Yesterday"},
@@ -27,31 +61,13 @@ const initialBills = [
   {ref:"AYA-2026-10391",holder:"Nima Market Traders Association",category:"Market toll",period:"Nov 2026",amount:20,status:"Due"},
   {ref:"AYA-2026-10377",holder:"Bright Star Pharmacy",category:"Business operating permit",period:"2026",amount:250,status:"Paid"}
 ];
-const initialAccount = {
-  id:"AYA-BIZ-00482",name:"Amina Foods & Groceries",type:"Registered business",
-  tin:"C0012345678",phone:"024 555 0182",email:"accounts@aminafoods.example",area:"Nima",since:"2021"
-};
-const initialCitizenAccount = {
-  id:"AYA-CIT-01842",name:"Kofi Mensah",type:"Resident",
-  tin:"",phone:"024 555 0447",email:"kofi.mensah@example.com",area:"Kanda",since:"2019"
-};
-const initialPaymentHistory = [
-  {ref:"TXN-2025-0912",billRef:"AYA-2025-10412",category:"Market toll",amount:180,network:"MTN MoMo",phone:"024••••182",date:"12 Nov 2025",account:"AYA-BIZ-00482"},
-  {ref:"TXN-2025-0671",billRef:"AYA-2025-0983",category:"Business operating permit",amount:250,network:"MTN MoMo",phone:"024••••182",date:"14 Aug 2025",account:"AYA-BIZ-00482"},
-  {ref:"TXN-2025-0998",billRef:"AYA-2025-0998",category:"Property rate",amount:380,network:"MTN MoMo",phone:"024••••447",date:"3 Sep 2025",account:"AYA-CIT-01842"}
-];
-const demoRoles = [
-  {id:"citizen",label:"Citizen",person:"Kofi Mensah",detail:"Resident · Kanda",blurb:"Your property rate bills and payment receipts."},
-  {id:"business",label:"Business owner",person:"Amina Foods & Groceries",detail:"Registered business · Nima",blurb:"Business permit, property rate and receipts."},
-  {id:"officer",label:"Field Officer",person:"Ama Osei",detail:"Revenue Officer · Nima",blurb:"Your assigned tasks and notifications."},
-  {id:"admin",label:"Admin",person:"Ayawaso Central Municipal Assembly",detail:"Municipal administrator",blurb:"Municipal revenue and full field oversight."}
-];
 const shortRole = {citizen:"CITIZEN",business:"BIZ",officer:"OFFICER",admin:"ADMIN"};
-const officers = [
-  {name:"Ama Osei",role:"Revenue Officer",area:"Nima"},
-  {name:"Kwame Asare",role:"Sanitation Supervisor",area:"Kanda"},
-  {name:"Esi Mensah",role:"Community Liaison Officer",area:"North Ridge"},
-  {name:"Yaw Boateng",role:"Revenue Officer",area:"Maamobi"}
+const roleLabels = {citizen:"Citizen",business:"Business owner",officer:"Field Officer",admin:"Admin"};
+const NETWORK_MAP = {"MTN MoMo":"MTN","Telecel Cash":"Telecel","AT Money":"AT"};
+const defaultAnnouncements = [
+  ["Municipal town hall engagement","Residents are invited to participate in community consultation.","14 Nov 2026","Community"],
+  ["Sanitation and clean-up exercise","Community clean-up information and participation details.","12 Nov 2026","Sanitation"],
+  ["Business registration support","Information for local businesses on permits and registration.","10 Nov 2026","Business"]
 ];
 
 const sampleAreas = [
@@ -120,10 +136,17 @@ export default function App() {
   const [assignOfficer,setAssignOfficer] = useState(null);
   const [selectedTasks,setSelectedTasks] = useState([]);
   const [assignError,setAssignError] = useState("");
-  const [accounts,setAccounts] = useState({business:initialAccount,citizen:initialCitizenAccount});
-  const [role,setRole] = useState("admin");
+  const [user,setUser] = useState(null);
+  const [payerAccount,setPayerAccount] = useState(null);
   const [signInOpen,setSignInOpen] = useState(false);
-  const [pendingRole,setPendingRole] = useState("admin");
+  const [loginEmail,setLoginEmail] = useState("");
+  const [loginPassword,setLoginPassword] = useState("");
+  const [loginName,setLoginName] = useState("");
+  const [loginMode,setLoginMode] = useState("login");
+  const [loginBusy,setLoginBusy] = useState(false);
+  const [loginError,setLoginError] = useState("");
+  const [announcements,setAnnouncements] = useState([]);
+  const [transactions,setTransactions] = useState([]);
   const [restrictedNotice,setRestrictedNotice] = useState(false);
   const [accountOpen,setAccountOpen] = useState(false);
   const [editingProfile,setEditingProfile] = useState(false);
@@ -132,7 +155,7 @@ export default function App() {
   const [profileArea,setProfileArea] = useState("");
   const [profileError,setProfileError] = useState("");
   const [payFromAccount,setPayFromAccount] = useState(false);
-  const [poll,setPoll] = useState({question:"Which municipal service should Ayawaso improve first?",options:[{label:"Waste collection",votes:42},{label:"Street lighting",votes:31},{label:"Drainage repairs",votes:27}],voted:null});
+  const [poll,setPoll] = useState(null);
   const [feedbackList,setFeedbackList] = useState([{id:1,title:"More recycling points",message:"Add recycling bins near the market.",status:"Under review",date:"10 Nov"}]);
   const [fbTitle,setFbTitle] = useState("");
   const [fbMessage,setFbMessage] = useState("");
@@ -150,6 +173,7 @@ export default function App() {
   const [pickupError,setPickupError] = useState("");
   const [bizFilter,setBizFilter] = useState("All");
   const [openOpp,setOpenOpp] = useState(null);
+  const [officers,setOfficers] = useState([]);
 
   useEffect(() => {
     const onBack = () => {
@@ -175,6 +199,29 @@ export default function App() {
   useEffect(() => { if (!showIssue) stopTracking(); }, [showIssue]);
   useEffect(() => () => stopTracking(), []);
 
+  const loadAll = async () => {
+    const [iss,biz,bl,accs,offs,notifs,anns,pollData,fb,sched,pick,txns] = await Promise.all([
+      settle(api("/issues"), null), settle(api("/businesses"), null), settle(api("/bills"), null),
+      settle(api("/accounts"), []), settle(api("/officers"), null), settle(api("/notifications"), []),
+      settle(api("/announcements"), []), settle(api("/polls/active"), null), settle(api("/feedback"), []),
+      settle(api("/sanitation/schedule"), null), settle(api("/pickup-requests"), []), settle(api("/revenue/transactions"), [])
+    ]);
+    setIssues(iss ? iss.map(mapIssue) : initialIssues);
+    setBusinesses(biz ? biz.map(b => ({ id: b.id, name: b.name, category: b.category || "", area: b.area, status: b.status })) : initialBusinesses);
+    setBills(bl ? bl.map(mapBill) : initialBills);
+    const mine = Array.isArray(accs) && accs.length ? accs[0] : null;
+    setPayerAccount(mine ? mapAccount(mine) : null);
+    setOfficers(offs ? offs.map(mapOfficer) : []);
+    setNotifications(Array.isArray(notifs) ? notifs.map(n => mapNotif(n, user?.fullName)) : []);
+    setAnnouncements(Array.isArray(anns) ? anns.map(a => [a.title, a.body, a.eventDate || "", a.category]) : []);
+    setPoll(mapPoll(pollData));
+    setFeedbackList(Array.isArray(fb) ? fb.map(f => ({ id: f.id, title: f.title, message: f.message, status: f.status, date: fmtDate(f.createdAt) })) : []);
+    setSchedule(sched ? sched.map(s => ({ id: s.id, day: s.day, areas: s.areas, type: s.wasteType, status: s.status })) : []);
+    setPickupRequests(Array.isArray(pick) ? pick.map(r => ({ id: r.id, area: r.area, type: r.wasteType, status: r.status, date: fmtDate(r.createdAt) })) : []);
+    setTransactions(Array.isArray(txns) ? txns : []);
+  };
+  useEffect(() => { if (user) loadAll(); }, [user]);
+
   const filteredBusinesses = useMemo(() => businesses.filter(b => (bizFilter === "All" || b.category === bizFilter) && (b.name+" "+b.category+" "+b.area).toLowerCase().includes(search.toLowerCase())),[businesses,search,bizFilter]);
   const bizCategories = useMemo(() => ["All",...Array.from(new Set(businesses.map(b => b.category).filter(Boolean)))],[businesses]);
   const opportunities = [
@@ -182,24 +229,35 @@ export default function App() {
     {title:"Local jobs and skills opportunities",desc:"Vacancies and apprenticeship postings from Assembly departments and partner organisations.",deadline:"Updated weekly",contact:"Employment Desk"},
     {title:"Investment and procurement announcements",desc:"Tenders, partnerships and investment opportunities open to local businesses.",deadline:"See notices",contact:"Procurement Office"}
   ];
-  const cycleSchedule = (i) => setSchedule(prev => prev.map((s,j) => j===i ? {...s,status:s.status==="Scheduled"?"Completed":"Scheduled"} : s));
-  const addPickup = () => {
+  const cycleSchedule = async (i) => {
+    const s = schedule[i]; const next = s.status === "Scheduled" ? "Completed" : "Scheduled";
+    if (s.id && SCHED_EDIT_ROLES.includes(user?.role)) {
+      try { await api(`/sanitation/schedule/${s.id}`, { method: "PATCH", body: { status: next } }); } catch (e) { Alert.alert("Could not update schedule", e.message); return; }
+    }
+    setSchedule(prev => prev.map((x,j) => j===i ? {...x,status:next} : x));
+  };
+  const addPickup = async () => {
     if (!pickupArea.trim()) return setPickupError("Enter the area for the pickup.");
-    setPickupRequests(prev => [{id:Date.now(),area:pickupArea.trim(),type:pickupType,status:"Requested",date:"Just now"},...prev]);
+    try {
+      const row = await api("/pickup-requests", { method: "POST", body: { area: pickupArea.trim(), wasteType: pickupType } });
+      setPickupRequests(prev => [{ id: row.id, area: row.area, type: row.wasteType, status: row.status, date: fmtDate(row.createdAt) }, ...prev]);
+    } catch (e) { setPickupError(e.message || "Could not submit the request."); return; }
     setPickupArea(""); setPickupError("");
   };
   const detectedArea = issueCoords ? nearestArea(issueCoords.latitude,issueCoords.longitude) : null;
-  const roleInfo = demoRoles.find(r => r.id === role);
-  const account = accounts[role] || null;
+  const role = deriveRole(user, payerAccount?.raw?.type);
+  const roleInfo = { label: roleLabels[role], person: user?.fullName || "—", detail: `${user?.role || ""}${user?.area ? " · " + user.area : ""}`, blurb: "" };
+  const account = (role === "citizen" || role === "business") ? payerAccount : null;
   const accountBills = account ? bills.filter(b => b.account === account.id) : [];
   const accountDue = accountBills.filter(b => b.status !== "Paid");
   const accountOutstanding = accountDue.reduce((s,b) => s + b.amount,0);
-  const accountHistory = account ? [...paidTxns.filter(p => p.account === account.id),...initialPaymentHistory.filter(h => h.account === account.id)] : [];
+  const paidAccountBills = account ? accountBills.filter(b => b.status === "Paid") : [];
+  const accountHistory = account ? [...paidAccountBills.map(b => ({ ref: "RCPT-" + b.ref, billRef: b.ref, category: b.category, amount: b.amount, network: "—", phone: "—", date: b.paidAt ? fmtDate(b.paidAt) : "—", account: b.account })), ...paidTxns.filter(p => p.account === account.id)] : [];
   const accountPaidTotal = accountHistory.reduce((s,p) => s + p.amount,0);
   const accountInitials = account ? account.name.split(" ").map(z => z[0]).join("").slice(0,2) : "";
-  const myOfficerName = "Ama Osei";
+  const myOfficerName = user?.fullName || "Field Officer";
   const myOfficerTasks = issues.filter(i => i.assignee === myOfficerName).length;
-  const myNotifications = role === "officer" ? notifications.filter(n => n.officer === myOfficerName) : notifications;
+  const myNotifications = notifications;
   const myUnread = myNotifications.filter(n => !n.read).length;
   const adminOnlyTab = (role === "citizen" || role === "business") && tab === "Field Officers";
   const roleHome = role === "business" ? "Revenue360" : "Overview";
@@ -211,17 +269,32 @@ export default function App() {
   }, [adminOnlyTab, roleHome]);
 
   const nav = ["Overview","Revenue360","AyawasoFix","AyawasoClean","AyawasoBiz","AyawasoConnect","Field Officers"];
-  const changeStatus = (id) => {
+  const changeStatus = async (id) => {
+    const item = issues.find(i => String(i.id) === String(id));
+    if (!item) return;
     const order = ["Open","Assigned","Resolved"];
-    setIssues(prev => prev.map(x => x.id===id ? {...x,status:order[(order.indexOf(x.status)+1)%order.length]} : x));
+    const next = order[(order.indexOf(item.status)+1)%order.length];
+    if (ISSUE_EDIT_ROLES.includes(user?.role)) {
+      try {
+        await api(`/issues/${item.id}/status`, { method: "PATCH", body: { status: DEMO_STATUS[next] } });
+        const fresh = await api("/issues");
+        setIssues(fresh.map(mapIssue));
+      } catch (e) { Alert.alert("Could not update report", e.message); }
+      return;
+    }
+    setIssues(prev => prev.map(x => x.id===id ? {...x,status:next} : x));
   };
-  const addIssue = () => {
+  const addIssue = async () => {
     if (!issueTitle.trim()) return setIssueError("Enter a short title for the problem.");
     if (!issueDescription.trim()) return setIssueError("Describe the problem so the Assembly can act on it.");
     if (!issueArea.trim()) return setIssueError("Enter or capture the electoral area.");
     if (!issueCoords) return setIssueError("Capture the GPS location of the problem.");
     if (!issuePhoto) return setIssueError("Add a picture of the problem.");
-    setIssues(prev => [{id:Date.now(),title:issueTitle,description:issueDescription.trim(),area:issueArea.trim(),status:"Open",date:"Just now",photo:issuePhoto,coords:issueCoords},...prev]);
+    try {
+      const row = await api("/issues", { method: "POST", body: { title: issueTitle.trim(), description: issueDescription.trim(), area: issueArea.trim(), latitude: issueCoords.latitude, longitude: issueCoords.longitude, photoUrl: null } });
+      const mapped = mapIssue(row); mapped.photo = issuePhoto; mapped.coords = issueCoords;
+      setIssues(prev => [mapped, ...prev]);
+    } catch (e) { setIssueError(e.message || "Could not submit the report."); return; }
     setIssueTitle(""); setIssueDescription(""); setIssueArea(""); setIssuePhoto(null); setIssueCoords(null); setIssueError(""); setGpsFailed(false); setGpsAccuracy(null); setShowIssue(false);
   };
   const openIssue = () => { setIssueError(""); setGpsFailed(false); setGpsAccuracy(null); setShowIssue(true); };
@@ -294,41 +367,73 @@ export default function App() {
   };
   const openAccount = () => { if (!account) return; setEditingProfile(false); setProfileError(""); setAccountOpen(true); };
   const closeAccount = () => { setAccountOpen(false); setEditingProfile(false); setProfileError(""); };
-  const openSignIn = () => { setPendingRole(role); setSignInOpen(true); };
-  const applyRole = () => {
-    setRole(pendingRole); setSignInOpen(false); setRestrictedNotice(false);
-    setAccountOpen(false); setEditingProfile(false); setProfileError("");
-    setTab(pendingRole === "business" ? "Revenue360" : pendingRole === "officer" ? "Field Officers" : "Overview");
+  const openSignIn = () => { setSignInOpen(true); };
+  const signOut = () => { authToken = null; setUser(null); setSignInOpen(false); };
+  const doLogin = async () => {
+    if (!/^\S+@\S+\.\S+$/.test(loginEmail.trim())) return setLoginError("Enter a valid email address.");
+    if (!loginPassword) return setLoginError("Enter your password.");
+    setLoginBusy(true); setLoginError("");
+    try {
+      const r = await api("/auth/login", { method: "POST", body: { email: loginEmail.trim().toLowerCase(), password: loginPassword } });
+      authToken = r.accessToken; setUser(r.user); setLoginPassword(""); setSignInOpen(false);
+    } catch (e) { setLoginError(e.message || "Sign in failed."); }
+    finally { setLoginBusy(false); }
+  };
+  const doRegister = async () => {
+    if (!loginName.trim()) return setLoginError("Enter your full name.");
+    if (!/^\S+@\S+\.\S+$/.test(loginEmail.trim())) return setLoginError("Enter a valid email address.");
+    if (loginPassword.length < 12) return setLoginError("Password must be at least 12 characters.");
+    setLoginBusy(true); setLoginError("");
+    try {
+      await api("/auth/register", { method: "POST", body: { email: loginEmail.trim().toLowerCase(), fullName: loginName.trim(), password: loginPassword } });
+      await doLogin();
+    } catch (e) { setLoginError(e.message || "Registration failed."); setLoginBusy(false); }
   };
   const startEditProfile = () => {
-    setProfilePhone(account.phone.replace(/\D/g,"")); setProfileEmail(account.email); setProfileArea(account.area);
+    setProfilePhone((account.phone || "").replace(/\D/g,"")); setProfileEmail(account.email === "—" ? "" : account.email); setProfileArea(account.area === "—" ? "" : account.area);
     setProfileError(""); setEditingProfile(true);
   };
-  const saveProfile = () => {
+  const saveProfile = async () => {
     if (!/^0\d{9}$/.test(profilePhone)) return setProfileError("Enter a valid 10-digit contact phone starting with 0.");
     if (!/^\S+@\S+\.\S+$/.test(profileEmail.trim())) return setProfileError("Enter a valid email address for the account.");
     if (!profileArea.trim()) return setProfileError("Enter the electoral area for this account.");
-    setAccounts(prev => ({...prev,[role]:{...prev[role],phone:profilePhone.replace(/(\d{3})(\d{3})(\d{4})/,"$1 $2 $3"),email:profileEmail.trim(),area:profileArea.trim()}}));
-    setEditingProfile(false); setProfileError("");
+    try {
+      const row = await api(`/accounts/${payerAccount.accountDbId}`, { method: "PATCH", body: { phone: profilePhone, email: profileEmail.trim(), area: profileArea.trim() } });
+      setPayerAccount(mapAccount({ ...payerAccount.raw, ...row }));
+      setEditingProfile(false); setProfileError("");
+    } catch (e) { setProfileError(e.message || "Could not save profile."); }
   };
   const openAssign = () => {
     setAssignOfficer(null); setSelectedTasks([]); setAssignError(""); setAssignOpen(true);
   };
   const toggleTask = (id) => setSelectedTasks(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev,id]);
-  const assignTasks = () => {
+  const assignTasks = async () => {
     if (!assignOfficer) return setAssignError("Select the field officer receiving the tasks.");
     if (!selectedTasks.length) return setAssignError("Select at least one task to assign.");
-    const titles = issues.filter(i => selectedTasks.includes(i.id)).map(i => i.title);
-    setIssues(prev => prev.map(i => selectedTasks.includes(i.id) ? {...i,status:"Assigned",assignee:assignOfficer} : i));
-    setNotifications(prev => [{id:Date.now(),officer:assignOfficer,title:titles.length===1 ? "New task assignment" : `${titles.length} new task assignments`,body:titles.join(" · "),time:"Just now",read:false},...prev]);
-    setAssignOpen(false);
+    try {
+      for (const id of selectedTasks) await api(`/issues/${id}/assign`, { method: "POST", body: { officerId: assignOfficer } });
+      const [freshIssues, freshOfficers, freshNotifs] = await Promise.all([api("/issues"), api("/officers"), api("/notifications")]);
+      setIssues(freshIssues.map(mapIssue));
+      setOfficers(freshOfficers.map(mapOfficer));
+      setNotifications(freshNotifs.map(n => mapNotif(n, user?.fullName)));
+      setAssignOpen(false);
+    } catch (e) { setAssignError(e.message || "Assignment failed."); }
   };
-  const markRead = (id) => setNotifications(prev => prev.map(n => n.id === id ? {...n,read:true} : n));
-  const markAllRead = () => setNotifications(prev => prev.map(n => n.read || (role === "officer" && n.officer !== myOfficerName) ? n : {...n,read:true}));
-  const addBusiness = () => {
+  const markRead = async (id) => {
+    try { await api(`/notifications/${id}/read`, { method: "POST" }); } catch {}
+    setNotifications(prev => prev.map(n => n.id === id ? {...n,read:true} : n));
+  };
+  const markAllRead = async () => {
+    try { await api("/notifications/read-all", { method: "POST" }); } catch {}
+    setNotifications(prev => prev.map(n => ({...n,read:true})));
+  };
+  const addBusiness = async () => {
     if (!businessName.trim() || !businessCategory.trim() || !businessArea.trim()) return Alert.alert("Missing details","Complete all business fields.");
-    setBusinesses(prev => [{id:Date.now(),name:businessName,category:businessCategory,area:businessArea},...prev]);
-    setBusinessName(""); setBusinessCategory(""); setBusinessArea(""); setShowBusiness(false);
+    try {
+      const row = await api("/businesses", { method: "POST", body: { businessNo: "BIZ-" + Date.now().toString(36).toUpperCase(), name: businessName.trim(), category: businessCategory.trim(), area: businessArea.trim() } });
+      setBusinesses(prev => [{id:row.id,name:row.name,category:row.category||"",area:row.area},...prev]);
+      setBusinessName(""); setBusinessCategory(""); setBusinessArea(""); setShowBusiness(false);
+    } catch (e) { Alert.alert("Could not add business", e.message); }
   };
   const maskPhone = (p) => p.slice(0,3) + "••••" + p.slice(-3);
   const openPay = () => {
@@ -345,33 +450,42 @@ export default function App() {
     payTimer.current = null; setPaying(false); setPayOpen(false);
     if (payFromAccount) { setPayFromAccount(false); setPayStep("lookup"); setBill(null); setPayment(null); setAccountOpen(true); }
   };
-  const findBill = (ref) => {
+  const findBill = async (ref) => {
     const q = String(ref === undefined ? billRef : ref).trim().toUpperCase();
     if (!q) { setPayError("Enter a bill reference to continue."); return; }
+    try {
+      const row = await api(`/bills/${encodeURIComponent(q)}`);
+      const mapped = mapBill(row);
+      if (mapped.status === "Paid") { setPayError(`Bill ${mapped.ref} is already paid.`); return; }
+      setBill(mapped); setBillRef(mapped.ref); setPayError(""); setPayStep("pay"); return;
+    } catch {}
     const found = bills.find(b => b.ref.toUpperCase() === q);
     if (!found) { setPayError("No bill found for that reference. Tap a sample bill below."); return; }
     if (found.status === "Paid") { setPayError(`Bill ${found.ref} is already paid.`); return; }
     setBill(found); setBillRef(found.ref); setPayError(""); setPayStep("pay");
   };
-  const payBill = () => {
+  const payBill = async () => {
     if (!/^0\d{9}$/.test(phone)) { setPayError("Enter a valid 10-digit mobile money number starting with 0."); return; }
     setPayError(""); setPaying(true);
-    payTimer.current = setTimeout(() => {
-      const record = {ref:"PAY-" + Date.now().toString().slice(-6),billRef:bill.ref,category:bill.category,amount:bill.amount,network,phone:maskPhone(phone),date:"Just now",account:bill.account || null};
-      setBills(prev => prev.map(x => x.ref === bill.ref ? {...x,status:"Paid"} : x));
+    try {
+      const res = await api(`/bills/${encodeURIComponent(bill.ref)}/pay`, { method: "POST", body: { phone, network: NETWORK_MAP[network] || "MTN" } });
+      const r = res.receipt;
+      const record = { ref: r.reference, billRef: r.billRef, category: r.category, amount: r.amountPesewas / 100, network, phone: maskPhone(phone), date: "Just now", account: bill.account || null };
+      setBills(prev => prev.map(x => x.ref === bill.ref ? {...x,status:"Paid",paidAt:new Date().toISOString()} : x));
       setPaidTxns(prev => [record,...prev]);
-      setPayment(record); setPaying(false); setPayStep("receipt"); payTimer.current = null;
-    }, 1800);
+      setPayment(record); setPayStep("receipt");
+    } catch (e) { setPayError(e.message || "Payment failed. Please try again."); }
+    finally { setPaying(false); }
   };
 
   const Header = () => <View style={styles.header}>
     <TouchableOpacity style={styles.brandRow} onPress={() => setTab("Overview")} accessibilityRole="button" accessibilityLabel="Go back to Overview home"><View style={styles.logo}><Text style={styles.logoText}>SA</Text></View><View><Text style={styles.brand}>SMART <Text style={{color:C.gold}}>AYAWASO</Text></Text><Text style={styles.brandSub}>AYAWASO CENTRAL MUNICIPAL ASSEMBLY</Text></View></TouchableOpacity>
-    <TouchableOpacity style={styles.headerTag} onPress={openSignIn} accessibilityRole="button" accessibilityLabel={`Demo sign-in. Signed in as ${roleInfo.label}. Switch role`}><Text style={styles.headerTagText} numberOfLines={1}>{narrow ? shortRole[role] : `DEMO · ${shortRole[role]}`}</Text></TouchableOpacity>
+    <TouchableOpacity style={styles.headerTag} onPress={openSignIn} accessibilityRole="button" accessibilityLabel={`Account. Signed in as ${roleInfo.label}. Open account`}><Text style={styles.headerTagText} numberOfLines={1}>{narrow ? shortRole[role] : `LIVE · ${shortRole[role]}`}</Text></TouchableOpacity>
   </View>;
 
   const Overview = () => <View>
     <Text style={styles.greeting}>Municipal overview</Text><Text style={styles.subGreeting}>{role==="officer" ? "Your field assignments and notifications." : role==="business" ? "Manage your business bills and payments." : role==="citizen" ? "Your Assembly bills, reports and services." : "One Assembly. One Platform. Better Services."}</Text>
-    <Card><View style={styles.officerRow}><View style={styles.avatar}><Text style={styles.avatarText}>{roleInfo.person.split(" ").map(z => z[0]).join("").slice(0,2)}</Text></View><View style={{flex:1}}><Text style={styles.rowTitle}>Signed in as {roleInfo.label}</Text><Text style={styles.rowSub}>{roleInfo.person} · {roleInfo.detail}</Text><Text style={styles.muted}>Demo session · no password</Text></View><TouchableOpacity onPress={openSignIn} style={{paddingLeft:8}}><Text style={styles.link}>Switch</Text></TouchableOpacity></View></Card>
+    <Card><View style={styles.officerRow}><View style={styles.avatar}><Text style={styles.avatarText}>{roleInfo.person.split(" ").map(z => z[0]).join("").slice(0,2)}</Text></View><View style={{flex:1}}><Text style={styles.rowTitle}>Signed in as {roleInfo.label}</Text><Text style={styles.rowSub}>{roleInfo.person} · {roleInfo.detail}</Text><Text style={styles.muted}>Signed in · {user?.email}</Text></View><TouchableOpacity onPress={openSignIn} style={{paddingLeft:8}}><Text style={styles.link}>Switch</Text></TouchableOpacity></View></Card>
     {role==="admin" ? <>
       <View style={styles.statGrid}><Stat label="Revenue collected" value="GH₵ 284,650" change="Illustrative demo figure"/><Stat label="Registered businesses" value={String(businesses.length+1240)} change="Demo directory"/><Stat label="Community reports" value={String(issues.length+42)} change="Across electoral areas"/><Stat label="Resolved reports" value={String(issues.filter(i=>i.status==="Resolved").length+31)} change="Illustrative demo figure"/></View>
       <Section title="Revenue performance" action="View Revenue360" onAction={()=>setTab("Revenue360")}/>
@@ -404,13 +518,13 @@ export default function App() {
     </>}
     <Section title="Pay your revenue"/><Card><Text style={styles.cardTitle}>Settle an Assembly bill</Text><Text style={styles.rowSub}>Look up a bill by reference, pay with mobile money and receive a demo receipt.</Text><Button small onPress={openPay}>Pay revenue</Button></Card>
     {role==="admin" && <><Section title="Revenue categories"/>{[["Business operating permits","GH₵ 96,400"],["Property rates","GH₵ 78,250"],["Market tolls","GH₵ 42,000"],["Building permits","GH₵ 31,500"],["Advertising permits","GH₵ 18,700"],["Parking and lorry park fees","GH₵ 17,800"]].map(([a,b])=><View style={styles.listRow} key={a}><Text style={styles.rowTitle}>{a}</Text><Text style={styles.amount}>{b}</Text></View>)}</>}
-    <Section title="Recent transactions"/>{account ? (accountHistory.length ? accountHistory.map(h=><View style={styles.listRow} key={h.ref}><Text style={styles.rowSub}>{h.ref} · {h.category} · GH₵ {h.amount}</Text><Text style={styles.status}>Paid</Text></View>) : <Text style={styles.note}>No payments on this account yet.</Text>) : role==="admin" ? [...paidTxns.map(p=>`${p.ref} · ${p.category} · GH₵ ${p.amount}`),"TXN-10482 · Business permit · GH₵ 250","TXN-10481 · Market toll · GH₵ 20","TXN-10480 · Property rate · GH₵ 450"].map(x=><View style={styles.listRow} key={x}><Text style={styles.rowSub}>{x}</Text><Text style={styles.status}>Paid</Text></View>) : <Text style={styles.note}>Municipal transaction records are Admin-only.</Text>}
+    <Section title="Recent transactions"/>{account ? (accountHistory.length ? accountHistory.map(h=><View style={styles.listRow} key={h.ref}><Text style={styles.rowSub}>{h.ref} · {h.category} · GH₵ {h.amount}</Text><Text style={styles.status}>Paid</Text></View>) : <Text style={styles.note}>No payments on this account yet.</Text>) : role==="admin" ? transactions.length ? transactions.slice(0,8).map(t=><View style={styles.listRow} key={t.id}><Text style={styles.rowSub}>{t.reference} · {t.revenueCategory} · GH₵ {(t.amountPesewas/100)}</Text><Text style={styles.status}>{t.status}</Text></View>) : <Text style={styles.note}>No recorded transactions yet.</Text> : <Text style={styles.note}>Municipal transaction records are Admin-only.</Text>}
     <Button onPress={()=>setReceipt(true)}>Preview simulated receipt</Button><Text style={styles.note}>No real payments are processed. Figures and receipts are simulated.</Text>
   </View>;
 
   const Fix = () => <View><Text style={styles.greeting}>AyawasoFix</Text><Text style={styles.subGreeting}>Report community issues and follow their progress.</Text>
     <Button onPress={openIssue}>+ Report an issue</Button><Section title="Community reports"/>{issues.map(i=><IssueRow key={i.id} item={i} onPress={()=>changeStatus(i.id)}/>)}
-    <Text style={styles.note}>Tap a report to cycle its demo status: Open → Assigned → Resolved.</Text>
+    <Text style={styles.note}>Reports are saved to the Assembly API. Assembly staff can tap a report to update its status.</Text>
   </View>;
 
   const Clean = () => <View><Text style={styles.greeting}>AyawasoClean</Text><Text style={styles.subGreeting}>Sanitation schedules and environmental services</Text>
@@ -432,26 +546,32 @@ export default function App() {
     <Text style={styles.note}>Directory and opportunities are demo data — no real businesses or payments.</Text>
   </View>;
 
-  const votePoll = (index) => {
-    if (poll.voted !== null) return;
-    setPoll(prev => ({...prev,voted:index,options:prev.options.map((o,i) => i===index ? {...o,votes:o.votes+1} : o)}));
+  const votePoll = async (index) => {
+    if (poll.voted !== null || !poll?.id) return;
+    try {
+      await api(`/polls/${poll.id}/vote`, { method: "POST", body: { optionId: poll.options[index].id } });
+      setPoll(mapPoll(await api("/polls/active")));
+    } catch (e) { Alert.alert("Vote failed", e.message); }
   };
-  const pollTotal = poll.options.reduce((s,o) => s+o.votes,0);
-  const addFeedback = () => {
+  const pollTotal = poll ? poll.options.reduce((s,o) => s+o.votes,0) : 0;
+  const addFeedback = async () => {
     if (!fbTitle.trim()) return setFbError("Give your feedback a short title.");
     if (!fbMessage.trim()) return setFbError("Tell the Assembly what you think.");
-    setFeedbackList(prev => [{id:Date.now(),title:fbTitle.trim(),message:fbMessage.trim(),status:"Received",date:"Just now"},...prev]);
-    setFbTitle(""); setFbMessage(""); setFbError("");
+    try {
+      const row = await api("/feedback", { method: "POST", body: { title: fbTitle.trim(), message: fbMessage.trim() } });
+      setFeedbackList(prev => [{ id: row.id, title: row.title, message: row.message, status: row.status, date: "Just now" }, ...prev]);
+      setFbTitle(""); setFbMessage(""); setFbError("");
+    } catch (e) { setFbError(e.message || "Could not submit feedback."); }
   };
 
   const Connect = () => <View><Text style={styles.greeting}>AyawasoConnect</Text><Text style={styles.subGreeting}>Stay informed and participate in local development.</Text>
-    <Section title="Assembly announcements"/>{[["Municipal town hall engagement","Residents are invited to participate in community consultation.","14 Nov 2026","Community"],["Sanitation and clean-up exercise","Community clean-up information and participation details.","12 Nov 2026","Sanitation"],["Business registration support","Information for local businesses on permits and registration.","10 Nov 2026","Business"]].map(x=><Card key={x[0]}><Text style={styles.rowTitle}>{x[0]}</Text><Text style={styles.rowSub}>{x[1]}</Text><View style={{flexDirection:"row",justifyContent:"space-between",marginTop:6}}><Text style={styles.muted}>{x[2]}</Text><Text style={[styles.status,{color:C.blue,backgroundColor:"#EAF1FB"}]}>{x[3]}</Text></View></Card>)}
-    <Section title="Community poll"/><Card><Text style={styles.cardTitle}>{poll.question}</Text><Text style={styles.muted}>{pollTotal} votes · {poll.voted === null ? "Tap an option to vote" : "Thanks for voting"}</Text>{poll.options.map((o,i)=><TouchableOpacity key={o.label} onPress={()=>votePoll(i)} style={styles.listRow}><View style={{flex:1}}><Text style={styles.rowTitle}>{o.label}</Text><Text style={styles.rowSub}>{Math.round(o.votes/pollTotal*100)}% · {o.votes} votes{o.label===poll.options[poll.voted]?.label && poll.voted===i ? " · You voted" : ""}</Text></View><Text style={[styles.status,poll.voted===i?{color:C.blue,backgroundColor:"#EAF1FB"}:styles.statusIdle]}>{poll.voted===i ? "Voted" : "Vote"}</Text></TouchableOpacity>)}</Card>
+    <Section title="Assembly announcements"/>{(announcements.length ? announcements : defaultAnnouncements).map(x=><Card key={x[0]}><Text style={styles.rowTitle}>{x[0]}</Text><Text style={styles.rowSub}>{x[1]}</Text><View style={{flexDirection:"row",justifyContent:"space-between",marginTop:6}}><Text style={styles.muted}>{x[2]}</Text><Text style={[styles.status,{color:C.blue,backgroundColor:"#EAF1FB"}]}>{x[3]}</Text></View></Card>)}
+    {poll && poll.options.length ? <><Section title="Community poll"/><Card><Text style={styles.cardTitle}>{poll.question}</Text><Text style={styles.muted}>{pollTotal} votes · {poll.voted === null ? "Tap an option to vote" : "Thanks for voting"}</Text>{poll.options.map((o,i)=><TouchableOpacity key={o.id} onPress={()=>votePoll(i)} style={styles.listRow}><View style={{flex:1}}><Text style={styles.rowTitle}>{o.label}</Text><Text style={styles.rowSub}>{pollTotal ? Math.round(o.votes/pollTotal*100) : 0}% · {o.votes} votes{o.label===(poll.options[poll.voted]||{}).label && poll.voted===i ? " · You voted" : ""}</Text></View><Text style={[styles.status,poll.voted===i?{color:C.blue,backgroundColor:"#EAF1FB"}:styles.statusIdle]}>{poll.voted===i ? "Voted" : "Vote"}</Text></TouchableOpacity>)}</Card></> : null}
     <Section title="Upcoming events"/>{[["Community clean-up exercise","Nov 15 · 7:00 AM · Nima Park","Sanitation"],["Business permit help desk","Nov 18 · 10:00 AM · Assembly office","Business"],["Youth town hall","Nov 22 · 5:00 PM · Community centre","Community"]].map(x=><Card key={x[0]}><Text style={styles.rowTitle}>{x[0]}</Text><Text style={styles.rowSub}>{x[1]}</Text><Text style={[styles.status,{color:C.green,backgroundColor:"#E7F5EE",alignSelf:"flex-start",marginTop:6}]}>{x[2]}</Text></Card>)}
     <Section title="Send feedback"/><Card><TextInput style={styles.input} value={fbTitle} onChangeText={(t)=>{setFbTitle(t);setFbError("");}} placeholder="Feedback title"/><TextInput style={[styles.input,{height:84,textAlignVertical:"top"}]} value={fbMessage} onChangeText={(t)=>{setFbMessage(t);setFbError("");}} placeholder="Share your suggestion or concern with the Assembly" multiline/><Button small onPress={addFeedback}>Submit feedback</Button>{fbError ? <Text style={styles.error}>{fbError}</Text> : null}</Card>
     {feedbackList.length ? <><Section title="Recent feedback"/>{feedbackList.map(f=><Card key={f.id}><Text style={styles.rowTitle}>{f.title}</Text><Text style={styles.rowSub}>{f.message}</Text><View style={{flexDirection:"row",justifyContent:"space-between",marginTop:6}}><Text style={styles.muted}>{f.date}</Text><Text style={styles.status}>{f.status}</Text></View></Card>)}</> : null}
     <Section title="Citizen participation"/><Card><Text style={styles.cardTitle}>Reporting a problem?</Text><Text style={styles.rowSub}>Use AyawasoFix to submit a local issue with photo and GPS evidence.</Text><Button small onPress={()=>setTab("AyawasoFix")}>Open AyawasoFix</Button></Card>
-    <Text style={styles.note}>Poll votes and feedback are demo data and reset when the app restarts.</Text>
+    <Text style={styles.note}>Announcements, poll votes and feedback are saved to your Assembly account.</Text>
   </View>;
 
   const Officers = () => {
@@ -468,14 +588,31 @@ export default function App() {
       <Section title="Field team"/>
       {officers.map(o => {
         const tasks = issues.filter(i => i.assignee === o.name);
-        const unread = notifications.filter(n => n.officer === o.name && !n.read).length;
+        const unread = o.unread || 0;
         return <Card key={o.name}><View style={styles.officerRow}><View style={styles.avatar}><Text style={styles.avatarText}>{o.name.split(" ").map(z=>z[0]).join("")}</Text></View><View style={{flex:1}}><Text style={styles.rowTitle}>{o.name}</Text><Text style={styles.rowSub}>{o.role} · {o.area}</Text><Text style={unread ? styles.officerAlert : styles.muted}>{tasks.length ? `${tasks.length} assignment${tasks.length===1?"":"s"}${unread ? ` · ${unread} new notification${unread===1?"":"s"}` : ""}` : "No assignments yet"}</Text></View><Text style={styles.status}>Active</Text></View></Card>;
       })}
-      <Text style={styles.note}>Assignments and notifications are simulated on this device for the demo.</Text>
+      <Text style={styles.note}>Assignments and notifications are stored in the Assembly API for the signed-in account.</Text>
     </View>;
   };
 
   const content = {"Overview":<Overview/>,"Revenue360":<Revenue/>,"AyawasoFix":<Fix/>,"AyawasoClean":<Clean/>,"AyawasoBiz":<Biz/>,"AyawasoConnect":<Connect/>,"Field Officers":<Officers/>}[activeTab];
+
+  if (!user) return <SafeAreaView style={styles.safe}><StatusBar barStyle="light-content" backgroundColor={C.navy}/>
+    <ScrollView contentContainerStyle={{padding:24,flexGrow:1,justifyContent:"center"}} keyboardShouldPersistTaps="handled">
+      <View style={styles.logo}><Text style={styles.logoText}>SA</Text></View>
+      <Text style={styles.brand}>SMART <Text style={{color:C.gold}}>AYAWASO</Text></Text>
+      <Text style={styles.brandSub}>AYAWASO CENTRAL MUNICIPAL ASSEMBLY</Text>
+      <Text style={[styles.modalTitle,{marginTop:26}]}>{loginMode === "login" ? "Sign in" : "Create citizen account"}</Text>
+      {loginMode === "register" ? <TextInput style={styles.input} value={loginName} onChangeText={setLoginName} placeholder="Full name" autoCapitalize="words"/> : null}
+      <TextInput style={styles.input} value={loginEmail} onChangeText={setLoginEmail} placeholder="Email address" keyboardType="email-address" autoCapitalize="none" autoCorrect={false}/>
+      <TextInput style={styles.input} value={loginPassword} onChangeText={setLoginPassword} placeholder="Password" secureTextEntry autoCapitalize="none"/>
+      {loginError ? <Text style={styles.error}>{loginError}</Text> : null}
+      <Button onPress={loginMode === "login" ? doLogin : doRegister}>{loginBusy ? "Please wait…" : loginMode === "login" ? "Sign in" : "Register"}</Button>
+      <Button secondary onPress={()=>{setLoginMode(loginMode === "login" ? "register" : "login"); setLoginError("");}}>{loginMode === "login" ? "New citizen account" : "Back to sign in"}</Button>
+      <Text style={styles.note}>Demo accounts — citizen@ / business@ / officer1@ / officer2@ / admin@ayawaso.demo · password: DemoPassw0rd!2026</Text>
+      <Text style={styles.note}>API: {API_URL}</Text>
+    </ScrollView>
+  </SafeAreaView>;
 
   return <SafeAreaView style={styles.safe}><StatusBar barStyle="light-content" backgroundColor={C.navy}/><Header/>
     <View style={styles.navWrap}><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.nav}>{nav.map(n=><TouchableOpacity key={n} onPress={()=>setTab(n)} style={[styles.navItem,activeTab===n&&styles.navActive]}><Text style={[styles.navText,activeTab===n&&styles.navTextActive]}>{n}</Text></TouchableOpacity>)}</ScrollView></View>
@@ -498,17 +635,17 @@ export default function App() {
       {issueError ? <Text style={styles.error}>{issueError}</Text> : null}
       <Button onPress={addIssue}>Submit demo report</Button>
       <Button secondary onPress={()=>setShowIssue(false)}>Cancel</Button>
-      <Text style={styles.note}>Photo, description and GPS stay on this device for the demo.</Text>
+      <Text style={styles.note}>The report, GPS and photo reference are saved to the Assembly API. The photo file stays on this device for the demo.</Text>
     </ScrollView></View></View></Modal>
     <Modal visible={showBusiness} transparent animationType="slide" onRequestClose={() => setShowBusiness(false)}><View style={styles.modalShade}><View style={styles.modal}><Text style={styles.modalTitle}>Add a demo business</Text><TextInput style={styles.input} value={businessName} onChangeText={setBusinessName} placeholder="Business name"/><TextInput style={styles.input} value={businessCategory} onChangeText={setBusinessCategory} placeholder="Business category"/><TextInput style={styles.input} value={businessArea} onChangeText={setBusinessArea} placeholder="Electoral area / location"/><Button onPress={addBusiness}>Save demo business</Button><Button secondary onPress={()=>setShowBusiness(false)}>Cancel</Button></View></View></Modal>
     <Modal visible={receipt} transparent animationType="fade" onRequestClose={() => setReceipt(false)}><View style={styles.modalShade}><View style={styles.modal}><Text style={styles.modalTitle}>SMART AYAWASO</Text><Text style={styles.receiptFlag}>SIMULATED PAYMENT · NOT VALID</Text><Text style={styles.rowTitle}>Demo payment receipt</Text><Text style={styles.rowSub}>Reference: DEMO-2026-10482</Text><Text style={styles.amount}>GH₵ 250.00</Text><Text style={styles.rowSub}>Business operating permit · Sample record</Text><Button onPress={()=>setReceipt(false)}>Close receipt</Button></View></View></Modal>
     <Modal visible={signInOpen} transparent animationType="slide" onRequestClose={()=>setSignInOpen(false)}><View style={styles.modalShade}><View style={styles.modal}><ScrollView style={{maxHeight:600}} showsVerticalScrollIndicator={false}>
-      <Text style={styles.modalTitle}>Demo sign-in</Text>
-      <Text style={styles.rowSub}>Choose a role to preview. No password, no verification and nothing is sent off this device.</Text>
-      {demoRoles.map(r=><TouchableOpacity key={r.id} onPress={()=>setPendingRole(r.id)} style={[styles.listRow,{paddingVertical:12},pendingRole===r.id&&{borderColor:C.navy}]}><View style={{flex:1}}><Text style={styles.rowTitle}>{r.label}</Text><Text style={styles.rowSub}>{r.person} · {r.detail}</Text><Text style={styles.muted}>{r.blurb}</Text></View><Text style={[styles.status,pendingRole===r.id?{color:C.blue,backgroundColor:"#EAF1FB"}:styles.statusIdle]}>{pendingRole===r.id ? "Selected" : "Select"}</Text></TouchableOpacity>)}
-      <Button onPress={applyRole}>Continue as {demoRoles.find(r=>r.id===pendingRole).label}</Button>
-      <Button secondary onPress={()=>setSignInOpen(false)}>Cancel</Button>
-      <Text style={styles.note}>Demo only · passwords are not used and no account data leaves this device.</Text>
+      <Text style={styles.modalTitle}>Account</Text>
+      <View style={styles.officerRow}><View style={styles.avatar}><Text style={styles.avatarText}>{(user?.fullName||"U").split(" ").map(z=>z[0]).join("").slice(0,2)}</Text></View><View style={{flex:1}}><Text style={styles.rowTitle}>{user?.fullName}</Text><Text style={styles.rowSub}>{user?.email}</Text><Text style={styles.muted}>{user?.role}{payerAccount ? ` · ${payerAccount.id}` : ""}</Text></View></View>
+      <Text style={styles.rowSub}>Role in this app: {roleInfo.label}. Access is enforced by the Assembly API.</Text>
+      <Button onPress={signOut}>Sign out</Button>
+      <Button secondary onPress={()=>setSignInOpen(false)}>Close</Button>
+      <Text style={styles.note}>API: {API_URL}</Text>
     </ScrollView></View></View></Modal>
     {account ? <Modal visible={accountOpen} transparent animationType="slide" onRequestClose={closeAccount}><View style={styles.modalShade}><View style={styles.modal}><ScrollView style={{maxHeight:600}} showsVerticalScrollIndicator={false}>
       <View style={styles.modalHead}><Text style={[styles.modalTitle,{marginBottom:0}]}>My revenue dashboard</Text><TouchableOpacity onPress={closeAccount}><Text style={styles.link}>Close</Text></TouchableOpacity></View>
@@ -531,18 +668,18 @@ export default function App() {
       <Text style={styles.modalSection}>Receipts and payment history</Text>
       {accountHistory.map(h=><View key={h.ref} style={styles.listRow}><View style={{flex:1}}><Text style={styles.rowTitle}>{h.category}</Text><Text style={styles.rowSub}>{h.ref} · {h.billRef}</Text><Text style={styles.muted}>{h.date}{h.network ? ` · ${h.network}` : ""}</Text></View><View style={{alignItems:"flex-end"}}><Text style={styles.amount}>GH₵ {h.amount}</Text><Text style={[styles.status,{marginTop:6}]}>Paid</Text></View></View>)}
       {!editingProfile && <Button onPress={closeAccount}>Done</Button>}
-      <Text style={styles.note}>Demo account · billing and payments are simulated on this device.</Text>
+      <Text style={styles.note}>Account data is stored in the Assembly API. Payments are simulated and marked TEST.</Text>
     </ScrollView></View></View></Modal> : null}
     <Modal visible={assignOpen} transparent animationType="slide" onRequestClose={() => setAssignOpen(false)}><View style={styles.modalShade}><View style={styles.modal}><ScrollView style={{maxHeight:600}} showsVerticalScrollIndicator={false}>
       <Text style={styles.modalTitle}>Assign tasks</Text>
       <Text style={[styles.statLabel,{marginBottom:6}]}>Field officer</Text>
-      {officers.map(o=><TouchableOpacity key={o.name} onPress={()=>{setAssignOfficer(o.name);setAssignError("");}} style={[styles.listRow,{paddingVertical:10}]}><View style={{flex:1}}><Text style={styles.rowTitle}>{o.name}</Text><Text style={styles.rowSub}>{o.role} · {o.area}</Text></View><Text style={[styles.status,assignOfficer===o.name?{color:C.blue,backgroundColor:"#EAF1FB"}:styles.statusIdle]}>{assignOfficer===o.name ? "Selected" : "Select"}</Text></TouchableOpacity>)}
+      {officers.map(o=><TouchableOpacity key={o.id} onPress={()=>{setAssignOfficer(o.id);setAssignError("");}} style={[styles.listRow,{paddingVertical:10}]}><View style={{flex:1}}><Text style={styles.rowTitle}>{o.name}</Text><Text style={styles.rowSub}>{o.role} · {o.area}</Text></View><Text style={[styles.status,assignOfficer===o.id?{color:C.blue,backgroundColor:"#EAF1FB"}:styles.statusIdle]}>{assignOfficer===o.id ? "Selected" : "Select"}</Text></TouchableOpacity>)}
       <Text style={[styles.statLabel,{marginTop:4,marginBottom:6}]}>Tasks · select one or more</Text>
       {issues.filter(i=>i.status!=="Resolved").map(i=><TouchableOpacity key={i.id} onPress={()=>{toggleTask(i.id);setAssignError("");}} style={[styles.listRow,{paddingVertical:10}]}><View style={[styles.check,selectedTasks.includes(i.id)&&styles.checkOn]}><Text style={styles.checkText}>{selectedTasks.includes(i.id) ? "✓" : ""}</Text></View><View style={{flex:1}}><Text style={styles.rowTitle}>{i.title}</Text><Text style={styles.rowSub}>{i.area} · {i.status}{i.assignee ? ` · ${i.assignee}` : ""}</Text></View></TouchableOpacity>)}
       {assignError ? <Text style={styles.error}>{assignError}</Text> : null}
       <Button onPress={assignTasks}>{selectedTasks.length ? `Assign ${selectedTasks.length} task${selectedTasks.length===1?"":"s"}` : "Assign tasks"}</Button>
       <Button secondary onPress={()=>setAssignOpen(false)}>Cancel</Button>
-      <Text style={styles.note}>The officer receives an in-app notification for this demo. No push service is used.</Text>
+      <Text style={styles.note}>The officer receives an in-app notification in the Assembly API. No push service is used.</Text>
     </ScrollView></View></View></Modal>
     <Modal visible={payOpen} transparent animationType="slide" onRequestClose={closePay}><View style={styles.modalShade}><View style={styles.modal}>
       {payStep!=="receipt" && <Text style={styles.modalTitle}>{payStep==="lookup" ? "Pay revenue" : payFromAccount ? `Pay for ${account.name}` : "Pay with mobile money"}</Text>}

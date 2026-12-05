@@ -30,6 +30,8 @@ The header "DEMO · role" chip opens a sheet to switch between Citizen, Business
 
 ### Run it
 
+The demo now signs in against the real API (`apps/api`) — start Postgres + the API first (see [Getting started](getting-started.html)), then:
+
 ```bash
 cd apps/mobile-demo
 npm install
@@ -37,6 +39,10 @@ npx expo start          # scan QR with Expo Go
 npx expo start --tunnel # if LAN scanning fails
 npx expo start --web    # browser preview (react-native-web included)
 ```
+
+Set `EXPO_PUBLIC_API_URL` in `apps/mobile-demo/.env` to the API address reachable from the device (default: the dev machine's LAN IP on port 4001). Demo logins are seeded by `npx prisma db seed` — e.g. `citizen@ayawaso.demo` / `DemoPassw0rd!2026`.
+
+Reports, bills, assignments, notifications, polls, feedback, pickups and the sanitation schedule are stored in PostgreSQL. Photo files stay on-device (no upload endpoint yet) and bill payment is simulated — receipts are marked `TEST`.
 
 ### Demo limitations
 
