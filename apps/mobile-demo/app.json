@@ -1,0 +1,22 @@
+{
+  "expo": {
+    "name": "SMART AYAWASO Demo",
+    "slug": "smart-ayawaso-demo",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "splash": {
+      "backgroundColor": "#101D35"
+    },
+    "android": {
+      "package": "com.mindseye.smartayawasodemo"
+    },
+    "ios": {
+      "bundleIdentifier": "com.mindseye.smartayawasodemo"
+    },
+    "plugins": [
+      "expo-status-bar"
+    ]
+  }
+}
