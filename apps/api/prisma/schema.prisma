@@ -1,0 +1,98 @@
+generator client {
+  provider = "prisma-client-js"
+}
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+enum Role {
+  SUPER_ADMIN
+  ASSEMBLY_ADMIN
+  FINANCE
+  REVENUE_OFFICER
+  FIELD_OFFICER
+  SANITATION_OFFICER
+  ASSEMBLY_MEMBER
+  CITIZEN
+}
+enum RecordStatus {
+  ACTIVE
+  PENDING
+  INACTIVE
+  RESOLVED
+  OPEN
+  ASSIGNED
+  CLOSED
+}
+enum PaymentStatus {
+  INITIATED
+  PENDING
+  PAID
+  FAILED
+  REVERSED
+}
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  fullName     String
+  passwordHash String
+  role         Role     @default(CITIZEN)
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  auditLogs    AuditLog[]
+}
+model Business {
+  id          String       @id @default(cuid())
+  businessNo  String       @unique
+  name        String
+  category    String?
+  area        String
+  ownerName   String?
+  phone       String?
+  status      RecordStatus @default(PENDING)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+}
+model RevenueTransaction {
+  id              String        @id @default(cuid())
+  reference       String        @unique
+  payerName       String
+  revenueCategory String
+  amountPesewas   Int
+  currency        String        @default("GHS")
+  status          PaymentStatus @default(INITIATED)
+  provider        String?
+  providerRef     String?
+  idempotencyKey  String?       @unique
+  createdById     String?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+}
+model CommunityIssue {
+  id          String       @id @default(cuid())
+  reference   String       @unique
+  title       String
+  description String?
+  area        String
+  latitude    Float?
+  longitude   Float?
+  status      RecordStatus @default(OPEN)
+  reportedBy  String?
+  assignedTo  String?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+}
+model AuditLog {
+  id          String   @id @default(cuid())
+  actorId     String?
+  actor       User?    @relation(fields: [actorId], references: [id])
+  action      String
+  entityType  String
+  entityId    String?
+  metadata    Json?
+  ipAddress   String?
+  createdAt   DateTime @default(now())
+  @@index([entityType, entityId])
+  @@index([createdAt])
+}
