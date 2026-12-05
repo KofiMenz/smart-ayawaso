@@ -31,16 +31,37 @@ enum PaymentStatus {
   FAILED
   REVERSED
 }
+enum BillStatus {
+  OUTSTANDING
+  PAID
+  OVERDUE
+  CANCELLED
+}
+enum PickupStatus {
+  REQUESTED
+  SCHEDULED
+  COMPLETED
+  CANCELLED
+}
 model User {
-  id           String   @id @default(cuid())
-  email        String   @unique
-  fullName     String
-  passwordHash String
-  role         Role     @default(CITIZEN)
-  active       Boolean  @default(true)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
-  auditLogs    AuditLog[]
+  id                String         @id @default(cuid())
+  email             String         @unique
+  fullName          String
+  passwordHash      String
+  role              Role           @default(CITIZEN)
+  active            Boolean        @default(true)
+  phone             String?
+  area              String?
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+  auditLogs         AuditLog[]
+  notifications     Notification[]
+  assignments       Assignment[]   @relation("assignedBy")
+  officerTasks      Assignment[]   @relation("assignee")
+  pollVotes         PollVote[]
+  feedback          Feedback[]
+  pickupRequests    PickupRequest[]
+  payerAccount      PayerAccount?
 }
 model Business {
   id          String       @id @default(cuid())
@@ -66,22 +87,137 @@ model RevenueTransaction {
   providerRef     String?
   idempotencyKey  String?       @unique
   createdById     String?
+  billId          String?
+  bill            Bill?         @relation(fields: [billId], references: [id])
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
 }
+model PayerAccount {
+  id        String   @id @default(cuid())
+  accountNo String   @unique
+  name      String
+  type      String
+  phone     String?
+  email     String?
+  area      String?
+  userId    String?  @unique
+  user      User?    @relation(fields: [userId], references: [id])
+  bills     Bill[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+model Bill {
+  id            String     @id @default(cuid())
+  reference     String     @unique
+  accountId     String
+  account       PayerAccount @relation(fields: [accountId], references: [id])
+  category      String
+  description   String?
+  amountPesewas Int
+  status        BillStatus @default(OUTSTANDING)
+  dueDate       DateTime?
+  paidAt        DateTime?
+  transactions  RevenueTransaction[]
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+}
 model CommunityIssue {
-  id          String       @id @default(cuid())
-  reference   String       @unique
-  title       String
-  description String?
-  area        String
-  latitude    Float?
-  longitude   Float?
-  status      RecordStatus @default(OPEN)
-  reportedBy  String?
-  assignedTo  String?
-  createdAt   DateTime     @default(now())
-  updatedAt   DateTime     @updatedAt
+  id           String        @id @default(cuid())
+  reference    String        @unique
+  title        String
+  description  String?
+  area         String
+  latitude     Float?
+  longitude    Float?
+  photoUrl     String?
+  status       RecordStatus  @default(OPEN)
+  reportedBy   String?
+  assignedTo   String?
+  assignments  Assignment[]
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+}
+model Assignment {
+  id           String          @id @default(cuid())
+  issueId      String
+  issue        CommunityIssue  @relation(fields: [issueId], references: [id])
+  officerId    String
+  officer      User            @relation("assignee", fields: [officerId], references: [id])
+  assignedById String?
+  assignedBy   User?           @relation("assignedBy", fields: [assignedById], references: [id])
+  createdAt    DateTime        @default(now())
+}
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  title     String
+  body      String
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+  @@index([userId, read])
+}
+model Announcement {
+  id        String   @id @default(cuid())
+  title     String
+  body      String
+  category  String   @default("Community")
+  eventDate String?
+  published Boolean  @default(true)
+  createdAt DateTime @default(now())
+}
+model Poll {
+  id       String       @id @default(cuid())
+  question String
+  active   Boolean      @default(true)
+  options  PollOption[]
+  votes    PollVote[]
+  createdAt DateTime    @default(now())
+}
+model PollOption {
+  id      String     @id @default(cuid())
+  pollId  String
+  poll    Poll       @relation(fields: [pollId], references: [id])
+  label   String
+  votes   Int        @default(0)
+  pollVotes PollVote[]
+}
+model PollVote {
+  id        String     @id @default(cuid())
+  pollId    String
+  poll      Poll       @relation(fields: [pollId], references: [id])
+  optionId  String
+  option    PollOption @relation(fields: [optionId], references: [id])
+  userId    String
+  user      User       @relation(fields: [userId], references: [id])
+  createdAt DateTime   @default(now())
+  @@unique([pollId, userId])
+}
+model Feedback {
+  id        String   @id @default(cuid())
+  title     String
+  message   String
+  status    String   @default("RECEIVED")
+  authorId  String?
+  author    User?    @relation(fields: [authorId], references: [id])
+  createdAt DateTime @default(now())
+}
+model PickupRequest {
+  id           String       @id @default(cuid())
+  area         String
+  wasteType    String
+  status       PickupStatus @default(REQUESTED)
+  requestedById String?
+  requestedBy  User?        @relation(fields: [requestedById], references: [id])
+  createdAt    DateTime     @default(now())
+}
+model SanitationSchedule {
+  id        String   @id @default(cuid())
+  day       String
+  areas     String
+  wasteType String
+  status    String   @default("Scheduled")
+  createdAt DateTime @default(now())
 }
 model AuditLog {
   id          String   @id @default(cuid())
