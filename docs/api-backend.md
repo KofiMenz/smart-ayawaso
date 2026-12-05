@@ -15,10 +15,12 @@ Express + TypeScript REST API with Prisma/PostgreSQL, JWT authentication and rol
 | ------ | ---- | ----------- |
 | POST | `/auth/register` | Public sign-up — always creates a `CITIZEN` account |
 | POST | `/auth/login` | Email + password → JWT access token |
-| GET | `/auth/me` | Current user profile |
-| GET | `/users` | List users (admin) |
-| POST | `/users` | Provision staff/citizen accounts (admin; cannot grant admin role) |
-| PATCH | `/users/:id` | Update user (admin) |
+| GET | `/auth/me` | Current user profile (incl. phone/area) |
+| PATCH | `/users/me` | Update own profile — fullName, phone, area |
+| POST | `/auth/change-password` | Change own password — verifies current, min 12 chars; audit-logged |
+| GET | `/users` | List active users (SUPER_ADMIN/ASSEMBLY_ADMIN) |
+| POST | `/users` | Provision accounts with any role (admin; admin roles only by admins); audit-logged |
+| PATCH | `/users/:id` | Update user — name/phone/area/active/role (admin) |
 
 ## Core (`core.ts`)
 
