@@ -132,6 +132,11 @@ export default function App() {
   const [profileArea,setProfileArea] = useState("");
   const [profileError,setProfileError] = useState("");
   const [payFromAccount,setPayFromAccount] = useState(false);
+  const [poll,setPoll] = useState({question:"Which municipal service should Ayawaso improve first?",options:[{label:"Waste collection",votes:42},{label:"Street lighting",votes:31},{label:"Drainage repairs",votes:27}],voted:null});
+  const [feedbackList,setFeedbackList] = useState([{id:1,title:"More recycling points",message:"Add recycling bins near the market.",status:"Under review",date:"10 Nov"}]);
+  const [fbTitle,setFbTitle] = useState("");
+  const [fbMessage,setFbMessage] = useState("");
+  const [fbError,setFbError] = useState("");
 
   useEffect(() => {
     const onBack = () => {
@@ -394,9 +399,26 @@ export default function App() {
     <Section title="Local opportunities"/>{["SME business support information","Local jobs and skills opportunities","Investment and procurement announcements"].map(x=><View style={styles.listRow} key={x}><Text style={styles.rowTitle}>{x}</Text><Text style={styles.link}>Explore</Text></View>)}
   </View>;
 
+  const votePoll = (index) => {
+    if (poll.voted !== null) return;
+    setPoll(prev => ({...prev,voted:index,options:prev.options.map((o,i) => i===index ? {...o,votes:o.votes+1} : o)}));
+  };
+  const pollTotal = poll.options.reduce((s,o) => s+o.votes,0);
+  const addFeedback = () => {
+    if (!fbTitle.trim()) return setFbError("Give your feedback a short title.");
+    if (!fbMessage.trim()) return setFbError("Tell the Assembly what you think.");
+    setFeedbackList(prev => [{id:Date.now(),title:fbTitle.trim(),message:fbMessage.trim(),status:"Received",date:"Just now"},...prev]);
+    setFbTitle(""); setFbMessage(""); setFbError("");
+  };
+
   const Connect = () => <View><Text style={styles.greeting}>AyawasoConnect</Text><Text style={styles.subGreeting}>Stay informed and participate in local development.</Text>
-    <Section title="Assembly announcements"/>{[["Municipal town hall engagement","Residents are invited to participate in community consultation.","14 Nov 2026"],["Sanitation and clean-up exercise","Community clean-up information and participation details.","12 Nov 2026"],["Business registration support","Information for local businesses on permits and registration.","10 Nov 2026"]].map(x=><Card key={x[0]}><Text style={styles.rowTitle}>{x[0]}</Text><Text style={styles.rowSub}>{x[1]}</Text><Text style={styles.muted}>{x[2]}</Text></Card>)}
-    <Section title="Citizen participation"/><Card><Text style={styles.cardTitle}>Have a suggestion?</Text><Text style={styles.rowSub}>Use AyawasoFix to submit a local issue or share feedback with the Assembly.</Text><Button small onPress={()=>setTab("AyawasoFix")}>Submit feedback</Button></Card>
+    <Section title="Assembly announcements"/>{[["Municipal town hall engagement","Residents are invited to participate in community consultation.","14 Nov 2026","Community"],["Sanitation and clean-up exercise","Community clean-up information and participation details.","12 Nov 2026","Sanitation"],["Business registration support","Information for local businesses on permits and registration.","10 Nov 2026","Business"]].map(x=><Card key={x[0]}><Text style={styles.rowTitle}>{x[0]}</Text><Text style={styles.rowSub}>{x[1]}</Text><View style={{flexDirection:"row",justifyContent:"space-between",marginTop:6}}><Text style={styles.muted}>{x[2]}</Text><Text style={[styles.status,{color:C.blue,backgroundColor:"#EAF1FB"}]}>{x[3]}</Text></View></Card>)}
+    <Section title="Community poll"/><Card><Text style={styles.cardTitle}>{poll.question}</Text><Text style={styles.muted}>{pollTotal} votes · {poll.voted === null ? "Tap an option to vote" : "Thanks for voting"}</Text>{poll.options.map((o,i)=><TouchableOpacity key={o.label} onPress={()=>votePoll(i)} style={styles.listRow}><View style={{flex:1}}><Text style={styles.rowTitle}>{o.label}</Text><Text style={styles.rowSub}>{Math.round(o.votes/pollTotal*100)}% · {o.votes} votes{o.label===poll.options[poll.voted]?.label && poll.voted===i ? " · You voted" : ""}</Text></View><Text style={[styles.status,poll.voted===i?{color:C.blue,backgroundColor:"#EAF1FB"}:styles.statusIdle]}>{poll.voted===i ? "Voted" : "Vote"}</Text></TouchableOpacity>)}</Card>
+    <Section title="Upcoming events"/>{[["Community clean-up exercise","Nov 15 · 7:00 AM · Nima Park","Sanitation"],["Business permit help desk","Nov 18 · 10:00 AM · Assembly office","Business"],["Youth town hall","Nov 22 · 5:00 PM · Community centre","Community"]].map(x=><Card key={x[0]}><Text style={styles.rowTitle}>{x[0]}</Text><Text style={styles.rowSub}>{x[1]}</Text><Text style={[styles.status,{color:C.green,backgroundColor:"#E7F5EE",alignSelf:"flex-start",marginTop:6}]}>{x[2]}</Text></Card>)}
+    <Section title="Send feedback"/><Card><TextInput style={styles.input} value={fbTitle} onChangeText={(t)=>{setFbTitle(t);setFbError("");}} placeholder="Feedback title"/><TextInput style={[styles.input,{height:84,textAlignVertical:"top"}]} value={fbMessage} onChangeText={(t)=>{setFbMessage(t);setFbError("");}} placeholder="Share your suggestion or concern with the Assembly" multiline/><Button small onPress={addFeedback}>Submit feedback</Button>{fbError ? <Text style={styles.error}>{fbError}</Text> : null}</Card>
+    {feedbackList.length ? <><Section title="Recent feedback"/>{feedbackList.map(f=><Card key={f.id}><Text style={styles.rowTitle}>{f.title}</Text><Text style={styles.rowSub}>{f.message}</Text><View style={{flexDirection:"row",justifyContent:"space-between",marginTop:6}}><Text style={styles.muted}>{f.date}</Text><Text style={styles.status}>{f.status}</Text></View></Card>)}</> : null}
+    <Section title="Citizen participation"/><Card><Text style={styles.cardTitle}>Reporting a problem?</Text><Text style={styles.rowSub}>Use AyawasoFix to submit a local issue with photo and GPS evidence.</Text><Button small onPress={()=>setTab("AyawasoFix")}>Open AyawasoFix</Button></Card>
+    <Text style={styles.note}>Poll votes and feedback are demo data and reset when the app restarts.</Text>
   </View>;
 
   const Officers = () => {
